@@ -102,3 +102,16 @@
   flex-shrink: 0;
   gap: var(--size-2);
 }
+
+/* The list pane's order control, beside the folder title. It orders a
+   folder's entries, so it is hidden while the pane shows anything else —
+   search results, or the empty state before a folder is chosen. Hidden, not
+   removed, so the header does not reflow; `visibility` also takes it out of
+   the tab order. */
+.list-order {
+  flex-shrink: 0;
+}
+
+.list-panel:has(#documents:not(.folder-contents)) .list-order {
+  visibility: hidden;
+}
