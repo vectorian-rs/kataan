@@ -65,6 +65,10 @@ pub struct FolderDocumentResponse {
     pub slug: String,
     pub markdown: String,
     pub toml: String,
+    /// When the document last changed, as ISO-8601 UTC: `updated_at`, else
+    /// `created_at`, else the later mtime of its markdown and sidecar. Absent
+    /// only when none of those can be read.
+    pub modified_at: Option<String>,
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
@@ -72,6 +76,9 @@ pub struct FolderFileResponse {
     pub name: String,
     pub path: String,
     pub extension: Option<String>,
+    /// The file's mtime as ISO-8601 UTC, the plain-file counterpart of a
+    /// document's `modified_at`. Copies that preserve mtimes carry it over.
+    pub modified_at: Option<String>,
 }
 
 #[derive(Debug, Serialize, JsonSchema)]

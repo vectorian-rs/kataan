@@ -15,6 +15,7 @@ import { clickableRow, emptyListNote, listSection } from './dom';
 import { documentsEl, foldersEl } from './elements';
 import { cssEscape, depthFor, fileExtensionClass } from './format';
 import { folderIcon } from './icons';
+import { formatListDate, listOrder, orderEntries } from './list-order';
 
 /// What a row does when clicked. The selection layer supplies these once and
 /// the tree never learns any more about it than this.
@@ -132,19 +133,36 @@ export function collapseFolder(folder: string) {
   }
 }
 
+/// What the list pane last drew for a folder, so a change of order can redraw
+/// it without another fetch.
+let shownContents: Parameters<typeof renderFolderContents> | null = null;
+
+/// Redraw the folder list in the current order. False when the pane is showing
+/// something else (search results), which has no folder order to apply.
+export function reorderFolderContents() {
+  if (!shownContents || documentsEl.className !== 'folder-contents') return false;
+  renderFolderContents(...shownContents);
+  return true;
+}
+
 export function renderFolderContents(
   documents: FolderDocument[],
   files: FolderFile[],
   hasChildFolders: boolean,
   actions: TreeActions,
 ) {
+  shownContents = [documents, files, hasChildFolders, actions];
+  const order = listOrder();
+  const showDates = order !== 'name';
   const children: HTMLElement[] = [];
 
   children.push(
     listSection(
       'Documents',
       documents.length > 0
-        ? documents.map((entry) => renderDocumentButton(entry, actions))
+        ? orderEntries(documents, order).map((entry) =>
+            renderDocumentButton(entry, actions, showDates),
+          )
         : [
             emptyListNote(
               hasChildFolders ? 'Select a nested folder or open a file.' : 'No documents.',
@@ -156,7 +174,7 @@ export function renderFolderContents(
     listSection(
       'Files',
       files.length > 0
-        ? files.map((file) => renderFileRow(file, actions))
+        ? orderEntries(files, order).map((file) => renderFileRow(file, actions, showDates))
         : [emptyListNote('No files.')],
     ),
   );
@@ -165,7 +183,11 @@ export function renderFolderContents(
   documentsEl.replaceChildren(...children);
 }
 
-function renderDocumentButton(vaultDocument: FolderDocument, actions: TreeActions) {
+function renderDocumentButton(
+  vaultDocument: FolderDocument,
+  actions: TreeActions,
+  showDate: boolean,
+) {
   const button = clickableRow('document-row');
   button.dataset.document = vaultDocument.id;
 
@@ -177,11 +199,12 @@ function renderDocumentButton(vaultDocument: FolderDocument, actions: TreeAction
   meta.textContent = vaultDocument.id;
 
   button.append(title, meta);
+  if (showDate) button.append(rowDate(vaultDocument.modified_at));
   button.addEventListener('click', () => actions.openDocument(vaultDocument.id));
   return button;
 }
 
-function renderFileRow(file: FolderFile, actions: TreeActions) {
+function renderFileRow(file: FolderFile, actions: TreeActions, showDate: boolean) {
   const row = clickableRow(`file-row ${fileExtensionClass(file.extension)}`);
 
   const title = document.createElement('strong');
@@ -210,8 +233,22 @@ function renderFileRow(file: FolderFile, actions: TreeActions) {
   const text = document.createElement('span');
   text.className = 'file-text';
   text.append(title, meta);
+  if (showDate) text.append(rowDate(file.modified_at));
 
   row.append(icon, text);
   row.addEventListener('click', () => actions.openFile(file));
   return row;
+}
+
+/// When a row last changed, shown only while the list is ordered by it.
+function rowDate(modifiedAt: string | undefined) {
+  const date = document.createElement('time');
+  date.className = 'row-date muted';
+  if (modifiedAt) {
+    date.dateTime = modifiedAt;
+    date.textContent = formatListDate(modifiedAt);
+  } else {
+    date.textContent = 'No date';
+  }
+  return date;
 }

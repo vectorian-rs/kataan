@@ -377,7 +377,13 @@ pub(super) fn folder_files(
         if name == "index.md" || name == "index.toml" || document_sidecars.contains(name.as_str()) {
             continue;
         }
+        let modified_at = entry
+            .metadata()
+            .and_then(|metadata| metadata.modified())
+            .ok()
+            .map(kataan_core::time::iso8601_utc);
         files.push(FolderFileResponse {
+            modified_at,
             extension: path
                 .extension()
                 .and_then(|extension| extension.to_str())
@@ -523,10 +529,40 @@ pub(super) fn direct_documents(
                     .and_then(|name| name.to_str())
                     .unwrap_or_default()
                     .to_owned(),
+                modified_at: document_modified_at(child),
             })
         })
         .collect()
 }
+
+/// When a document last changed: the first of `updated_at`, `created_at` that
+/// parses, else the later mtime of its two files, as ISO-8601 UTC.
+///
+/// A malformed `updated_at` falls through rather than hiding a good
+/// `created_at`; `validate` is where the malformed one gets reported. The mtime
+/// fallback is what makes the list's date order usable at all: in the vault
+/// this was built against, 31 of 1,167 sidecars carry `updated_at`, because
+/// only writes through kataan stamp it.
+fn document_modified_at(document: &kataan_core::vault::DocumentRecord) -> Option<String> {
+    let metadata = &document.metadata;
+    [&metadata.updated_at, &metadata.created_at]
+        .into_iter()
+        .flatten()
+        .find_map(|value| kataan_core::time::Timestamp::parse(value).ok())
+        .map(|timestamp| timestamp.earliest_utc())
+        .or_else(|| {
+            [&document.markdown_path, &document.toml_path]
+                .into_iter()
+                .filter_map(|path| {
+                    std::fs::metadata(path)
+                        .and_then(|meta| meta.modified())
+                        .ok()
+                })
+                .max()
+                .map(kataan_core::time::iso8601_utc)
+        })
+}
+
 pub(super) fn document_name(document: &kataan_core::vault::DocumentRecord) -> Option<String> {
     kataan_core::document::display_name(&document.metadata)
 }

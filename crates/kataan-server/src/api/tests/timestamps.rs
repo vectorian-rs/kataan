@@ -98,3 +98,74 @@ async fn stored_signed_dates_do_not_panic_when_filtered_or_sorted() {
     );
     fs::remove_dir_all(root).unwrap();
 }
+
+/// The list pane orders by these, so each must be comparable as-is: offsets
+/// resolved to UTC, a bad `updated_at` falling through to `created_at` rather
+/// than hiding it, and a document with neither dated by the later of its two
+/// files' mtimes, as a plain file is by its own.
+#[tokio::test]
+async fn folder_entries_carry_a_normalised_modified_at() {
+    let root = test_vault();
+    let documents = [
+        (
+            "offset",
+            "updated_at = \"2026-03-01T10:00:00+02:00\"\ncreated_at = \"2020-01-01\"\n",
+        ),
+        (
+            "malformed",
+            "updated_at = \"last tuesday\"\ncreated_at = \"2025-05-05\"\n",
+        ),
+        ("undated", ""),
+    ];
+    for (slug, dates) in documents {
+        fs::write(root.join(format!("notes/{slug}.md")), "# Note\n").unwrap();
+        fs::write(
+            root.join(format!("notes/{slug}.toml")),
+            format!("type = \"note\"\nmarkdown = \"{slug}.md\"\n{dates}"),
+        )
+        .unwrap();
+    }
+    let set_mtime = |path: &str, seconds: u64| {
+        fs::File::options()
+            .write(true)
+            .open(root.join(path))
+            .unwrap()
+            .set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_secs(seconds))
+            .unwrap();
+    };
+    // The sidecar is the later of the two, so it is the one that counts.
+    set_mtime("notes/undated.md", 1_000_000_000);
+    set_mtime("notes/undated.toml", 1_100_000_000);
+    fs::write(root.join("notes/attachment.txt"), "plain\n").unwrap();
+    set_mtime("notes/attachment.txt", 1_000_000_000);
+
+    let response = request(test_app(&root), "GET", "/api/folders/notes").await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let body: serde_json::Value = json_response(response).await;
+    let modified_at = |kind: &str, key: &str, value: &str| {
+        body[kind]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|entry| entry[key] == value)
+            .unwrap_or_else(|| panic!("{kind} has no {value}"))["modified_at"]
+            .clone()
+    };
+    assert_eq!(
+        modified_at("documents", "slug", "offset"),
+        "2026-03-01T08:00:00Z"
+    );
+    assert_eq!(
+        modified_at("documents", "slug", "malformed"),
+        "2025-05-05T00:00:00Z"
+    );
+    assert_eq!(
+        modified_at("documents", "slug", "undated"),
+        "2004-11-09T11:33:20Z"
+    );
+    assert_eq!(
+        modified_at("files", "name", "attachment.txt"),
+        "2001-09-09T01:46:40Z"
+    );
+    fs::remove_dir_all(root).unwrap();
+}

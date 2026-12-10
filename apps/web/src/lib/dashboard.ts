@@ -39,6 +39,7 @@ import {
   documentTitle,
   folderTitle,
   foldersEl,
+  listOrderButton,
   listToggle,
   editButton,
   metadataPanel,
@@ -71,8 +72,15 @@ import {
   renderChildFolders,
   renderFolderButton,
   renderFolderContents,
+  reorderFolderContents,
   type TreeActions,
 } from './dashboard/tree';
+import {
+  advanceListOrder,
+  listOrder,
+  orderEntries,
+  renderListOrderButton,
+} from './dashboard/list-order';
 import {
   beginEditing,
   cancelEditing,
@@ -220,6 +228,14 @@ documentEditor.addEventListener('keydown', (event) => {
 
 listToggle.addEventListener('click', () => {
   setPanelVisible(LIST_TOGGLE, !LIST_TOGGLE.visible, { persist: true });
+});
+
+renderListOrderButton(listOrderButton);
+listOrderButton.addEventListener('click', () => {
+  advanceListOrder();
+  renderListOrderButton(listOrderButton);
+  // Redrawn rows lose their highlight, so the selection is reapplied.
+  if (reorderFolderContents()) updateActiveRows();
 });
 
 // The model, not the data: what types exist and what may link to what. Read
@@ -415,7 +431,10 @@ function applyFolder(
     updateActiveRows();
     return undefined;
   }
-  return (options.selectFirst ?? true) ? response.documents[0].id : undefined;
+  // First as shown, so opening a folder lands on the row at the top.
+  return (options.selectFirst ?? true)
+    ? orderEntries(response.documents, listOrder())[0].id
+    : undefined;
 }
 
 async function selectFile(file: FolderFile, options: SelectOptions = {}) {
@@ -593,7 +612,13 @@ async function selectFileByPath(path: string, stale: Stale, updateUrl = false) {
   const name = path.split('/').pop() ?? path;
   const dot = name.lastIndexOf('.');
   await selectFile(
-    { name, path, extension: dot > 0 ? name.slice(dot + 1) : undefined },
+    {
+      name,
+      path,
+      extension: dot > 0 ? name.slice(dot + 1) : undefined,
+      // Not in the URL, and the preview never reads it.
+      modified_at: undefined,
+    },
     { stale, updateUrl },
   );
 }

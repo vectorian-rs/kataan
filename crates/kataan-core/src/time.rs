@@ -39,6 +39,13 @@ pub fn iso8601_utc_now() -> String {
     )
 }
 
+/// `at` as ISO-8601 UTC, in the same form as [`iso8601_utc_now`]. For
+/// filesystem times, which have no vault-facing stamp of their own.
+pub fn iso8601_utc(at: SystemTime) -> String {
+    let at = OffsetDateTime::from(at);
+    format_utc(at.replace_nanosecond(0).unwrap_or(at))
+}
+
 /// The next transaction stamp for a record whose previous one was `previous`,
 /// guaranteed to be strictly later than it.
 ///
@@ -150,6 +157,13 @@ impl Timestamp {
 
     pub fn precision(&self) -> Precision {
         self.precision
+    }
+
+    /// The earliest moment this timestamp admits, as ISO-8601 UTC: the instant
+    /// itself, or midnight UTC for a calendar day. A form any client can
+    /// compare without knowing RFC 3339's two productions or honouring offsets.
+    pub fn earliest_utc(&self) -> String {
+        format_utc(self.span().0)
     }
 
     /// The span of real time this timestamp covers, in UTC, inclusive at both
