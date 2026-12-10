@@ -32,15 +32,11 @@ pub fn unix_timestamp_string() -> String {
 /// The current instant as ISO-8601 UTC with a `Z` suffix, e.g.
 /// `2026-08-29T18:30:00Z`. This is the form every vault-facing timestamp takes.
 pub fn iso8601_utc_now() -> String {
-    format_utc(
-        OffsetDateTime::now_utc()
-            .replace_nanosecond(0)
-            .unwrap_or_else(|_| OffsetDateTime::now_utc()),
-    )
+    iso8601_utc(SystemTime::now())
 }
 
-/// `at` as ISO-8601 UTC, in the same form as [`iso8601_utc_now`]. For
-/// filesystem times, which have no vault-facing stamp of their own.
+/// `at` as ISO-8601 UTC, to whole seconds — the form [`iso8601_utc_now`]
+/// stamps, and the one filesystem times are reported in.
 pub fn iso8601_utc(at: SystemTime) -> String {
     let at = OffsetDateTime::from(at);
     format_utc(at.replace_nanosecond(0).unwrap_or(at))

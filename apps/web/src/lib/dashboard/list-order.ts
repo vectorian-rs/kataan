@@ -1,16 +1,17 @@
 //! How the list pane orders a folder's entries: by name, as the server sends
 //! them, or by when each entry last changed, newest or oldest first.
 //!
-//! The server normalises `modified_at` to UTC (a document's `updated_at`, else
-//! `created_at`; a file's mtime), so ordering here is a plain comparison and
-//! never a second implementation of the timestamp rules.
+//! What `modified_at` means is decided once, on the server — see
+//! `FolderDocumentResponse` and `FolderFileResponse` in kataan-server's
+//! `api.rs`. It arrives normalised to UTC, so ordering here is a plain
+//! comparison and never a second implementation of the timestamp rules.
 
 import { ArrowDownAZ, CalendarArrowDown, CalendarArrowUp, createElement } from 'lucide';
 
-export type ListOrder = 'name' | 'date-desc' | 'date-asc';
+const CYCLE = ['name', 'date-desc', 'date-asc'] as const;
+export type ListOrder = (typeof CYCLE)[number];
 
 const STORAGE_KEY = 'kataan:list-order';
-const CYCLE: readonly ListOrder[] = ['name', 'date-desc', 'date-asc'];
 
 const VIEWS: Record<ListOrder, { icon: typeof ArrowDownAZ; label: string; aria: string }> = {
   name: { icon: ArrowDownAZ, label: 'Name', aria: 'Ordered by name. Order newest first' },
@@ -26,8 +27,14 @@ const VIEWS: Record<ListOrder, { icon: typeof ArrowDownAZ; label: string; aria: 
   },
 };
 
+const DATE_FORMAT = new Intl.DateTimeFormat(undefined, {
+  year: 'numeric',
+  month: 'short',
+  day: 'numeric',
+});
+
 export function parseListOrder(value: string | null): ListOrder {
-  return CYCLE.includes(value as ListOrder) ? (value as ListOrder) : 'name';
+  return CYCLE.find((order) => order === value) ?? 'name';
 }
 
 export function nextListOrder(order: ListOrder): ListOrder {
@@ -43,37 +50,26 @@ export function orderEntries<T extends { modified_at?: string }>(
 ): T[] {
   if (order === 'name') return [...entries];
   const sign = order === 'date-desc' ? -1 : 1;
-  const time = (entry: T) => (entry.modified_at ? Date.parse(entry.modified_at) : NaN);
-  return [...entries].sort((left, right) => {
-    const [leftTime, rightTime] = [time(left), time(right)];
-    const [leftMissing, rightMissing] = [Number.isNaN(leftTime), Number.isNaN(rightTime)];
-    if (leftMissing || rightMissing) return Number(leftMissing) - Number(rightMissing);
-    return sign * (leftTime - rightTime);
+  // Undated is +Infinity whichever the direction, so it sorts last; two undated
+  // entries subtract to NaN, which `|| 0` turns into a tie.
+  const keyed = entries.map((entry) => {
+    const time = Date.parse(entry.modified_at ?? '');
+    return { entry, key: Number.isNaN(time) ? Infinity : sign * time };
   });
+  return keyed.sort((left, right) => left.key - right.key || 0).map(({ entry }) => entry);
 }
 
 /// A row's date, in the reader's locale and zone.
 export function formatListDate(iso: string) {
-  return new Date(iso).toLocaleDateString(undefined, {
-    year: 'numeric',
-    month: 'short',
-    day: 'numeric',
-  });
+  return DATE_FORMAT.format(new Date(iso));
 }
-
-// Read lazily rather than at module load, so the pure functions above can be
-// imported where there is no storage.
-let current: ListOrder | undefined;
 
 export function listOrder(): ListOrder {
-  current ??= parseListOrder(localStorage.getItem(STORAGE_KEY));
-  return current;
+  return parseListOrder(localStorage.getItem(STORAGE_KEY));
 }
 
-export function advanceListOrder(): ListOrder {
-  current = nextListOrder(listOrder());
-  localStorage.setItem(STORAGE_KEY, current);
-  return current;
+export function advanceListOrder() {
+  localStorage.setItem(STORAGE_KEY, nextListOrder(listOrder()));
 }
 
 export function renderListOrderButton(button: HTMLButtonElement) {

@@ -137,13 +137,16 @@ export function collapseFolder(folder: string) {
 /// it without another fetch.
 let shownContents: Parameters<typeof renderFolderContents> | null = null;
 
-/// Redraw the folder list in the current order. False when the pane is showing
+/// Redraw the folder list in the current order, unless the pane is showing
 /// something else (search results), which has no folder order to apply.
 export function reorderFolderContents() {
-  if (!shownContents || documentsEl.className !== 'folder-contents') return false;
-  renderFolderContents(...shownContents);
-  return true;
+  if (shownContents && documentsEl.classList.contains('folder-contents')) {
+    renderFolderContents(...shownContents);
+  }
 }
+
+/// Draws the folder's documents and files in the current order, and returns
+/// the documents in that order, so "the first one" means the row at the top.
 
 export function renderFolderContents(
   documents: FolderDocument[],
@@ -154,15 +157,14 @@ export function renderFolderContents(
   shownContents = [documents, files, hasChildFolders, actions];
   const order = listOrder();
   const showDates = order !== 'name';
+  const orderedDocuments = orderEntries(documents, order);
   const children: HTMLElement[] = [];
 
   children.push(
     listSection(
       'Documents',
-      documents.length > 0
-        ? orderEntries(documents, order).map((entry) =>
-            renderDocumentButton(entry, actions, showDates),
-          )
+      orderedDocuments.length > 0
+        ? orderedDocuments.map((entry) => renderDocumentButton(entry, actions, showDates))
         : [
             emptyListNote(
               hasChildFolders ? 'Select a nested folder or open a file.' : 'No documents.',
@@ -181,6 +183,7 @@ export function renderFolderContents(
 
   documentsEl.className = 'folder-contents';
   documentsEl.replaceChildren(...children);
+  return orderedDocuments;
 }
 
 function renderDocumentButton(

@@ -19,7 +19,6 @@ import {
   resolvePath,
   validateVault,
   type Diagnostic,
-  type FolderFile,
   type ValidateResponse,
 } from './api';
 
@@ -53,7 +52,7 @@ import {
   vaultSummary,
 } from './dashboard/elements';
 import { currentTheme, renderFileBody, renderHighlightedFile } from './dashboard/file-preview';
-import { folderTitleFromResponse, isHighlightableFile } from './dashboard/format';
+import { type FileRef, folderTitleFromResponse, isHighlightableFile } from './dashboard/format';
 import { clearPanels } from './dashboard/panels';
 import { forgetDocumentSchema, showDocument } from './dashboard/document-reader';
 import { beginNavigation, type Stale } from './dashboard/navigation';
@@ -75,12 +74,7 @@ import {
   reorderFolderContents,
   type TreeActions,
 } from './dashboard/tree';
-import {
-  advanceListOrder,
-  listOrder,
-  orderEntries,
-  renderListOrderButton,
-} from './dashboard/list-order';
+import { advanceListOrder, renderListOrderButton } from './dashboard/list-order';
 import {
   beginEditing,
   cancelEditing,
@@ -187,7 +181,7 @@ const treeActions: TreeActions = {
 
 let selectedFolder: string | null = null;
 let selectedDocument: string | null = null;
-let selectedFile: FolderFile | null = null;
+let selectedFile: FileRef | null = null;
 
 for (const column of RESIZABLE_COLUMNS) {
   setColumnWidth(column, readSavedColumnWidth(column), { persist: false });
@@ -234,8 +228,9 @@ renderListOrderButton(listOrderButton);
 listOrderButton.addEventListener('click', () => {
   advanceListOrder();
   renderListOrderButton(listOrderButton);
+  reorderFolderContents();
   // Redrawn rows lose their highlight, so the selection is reapplied.
-  if (reorderFolderContents()) updateActiveRows();
+  updateActiveRows();
 });
 
 // The model, not the data: what types exist and what may link to what. Read
@@ -315,7 +310,7 @@ window.addEventListener('kataan:theme-change', () => {
   // costs nothing; losing someone's unsaved text costs everything.
   if (isEditing()) return;
   if (selectedFile) {
-    void runAction(() => selectFile(selectedFile as FolderFile), { owns: 'document' });
+    void runAction(() => selectFile(selectedFile as FileRef), { owns: 'document' });
     return;
   }
   if (selectedDocument) {
@@ -419,25 +414,23 @@ function applyFolder(
 ): string | undefined {
   folderTitle.textContent = folderTitleFromResponse(response.id, response.metadata);
   renderChildFolders(folder, response.folders, treeActions);
-  renderFolderContents(
+  const documents = renderFolderContents(
     response.documents,
     response.files,
     response.folders.length > 0,
     treeActions,
   );
 
-  if (response.documents.length === 0 && (options.selectFirst ?? true)) {
+  if (documents.length === 0 && (options.selectFirst ?? true)) {
     selectedDocument = null;
     updateActiveRows();
     return undefined;
   }
   // First as shown, so opening a folder lands on the row at the top.
-  return (options.selectFirst ?? true)
-    ? orderEntries(response.documents, listOrder())[0].id
-    : undefined;
+  return (options.selectFirst ?? true) ? documents[0].id : undefined;
 }
 
-async function selectFile(file: FolderFile, options: SelectOptions = {}) {
+async function selectFile(file: FileRef, options: SelectOptions = {}) {
   const stale = options.stale ?? beginNavigation();
   selectedDocument = null;
   setOpenDocument(null);
@@ -605,20 +598,14 @@ async function expandChain(folder: string, stale: Stale) {
 
 /// Open a file preview from a path alone.
 ///
-/// Only the path survives in a URL, so the rest of `FolderFile` is derived from
+/// Only the path survives in a URL, so the rest of `FileRef` is derived from
 /// it — `selectFile` needs the extension to decide whether the preview can be
 /// syntax-highlighted.
 async function selectFileByPath(path: string, stale: Stale, updateUrl = false) {
   const name = path.split('/').pop() ?? path;
   const dot = name.lastIndexOf('.');
   await selectFile(
-    {
-      name,
-      path,
-      extension: dot > 0 ? name.slice(dot + 1) : undefined,
-      // Not in the URL, and the preview never reads it.
-      modified_at: undefined,
-    },
+    { name, path, extension: dot > 0 ? name.slice(dot + 1) : undefined },
     { stale, updateUrl },
   );
 }
