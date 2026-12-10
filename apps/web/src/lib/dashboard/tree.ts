@@ -137,17 +137,22 @@ export function collapseFolder(folder: string) {
 /// it without another fetch.
 let shownContents: Parameters<typeof renderFolderContents> | null = null;
 
+/// Whether the list pane is showing a folder, rather than search results or
+/// the empty state. The class is the pane's mode: every renderer sets it.
+export function showingFolderContents() {
+  return documentsEl.classList.contains('folder-contents');
+}
+
 /// Redraw the folder list in the current order, unless the pane is showing
-/// something else (search results), which has no folder order to apply.
+/// something else, which has no folder order to apply.
 export function reorderFolderContents() {
-  if (shownContents && documentsEl.classList.contains('folder-contents')) {
+  if (shownContents && showingFolderContents()) {
     renderFolderContents(...shownContents);
   }
 }
 
 /// Draws the folder's documents and files in the current order, and returns
 /// the documents in that order, so "the first one" means the row at the top.
-
 export function renderFolderContents(
   documents: FolderDocument[],
   files: FolderFile[],

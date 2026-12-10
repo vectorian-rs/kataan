@@ -100,8 +100,8 @@ async fn stored_signed_dates_do_not_panic_when_filtered_or_sorted() {
 }
 
 /// The list pane orders by these, so each must be comparable as-is: offsets
-/// resolved to UTC, a bad `updated_at` falling through to `created_at` rather
-/// than hiding it, and a document with neither dated by the later of its two
+/// resolved to UTC, a day left a day, a bad `updated_at` falling through to
+/// `created_at` rather than hiding it, and a document with neither dated by the later of its two
 /// files' mtimes, as a plain file is by its own.
 #[tokio::test]
 async fn folder_entries_carry_a_normalised_modified_at() {
@@ -155,10 +155,7 @@ async fn folder_entries_carry_a_normalised_modified_at() {
         modified_at("documents", "slug", "offset"),
         "2026-03-01T08:00:00Z"
     );
-    assert_eq!(
-        modified_at("documents", "slug", "malformed"),
-        "2025-05-05T00:00:00Z"
-    );
+    assert_eq!(modified_at("documents", "slug", "malformed"), "2025-05-05");
     assert_eq!(
         modified_at("documents", "slug", "undated"),
         "2004-11-09T11:33:20Z"

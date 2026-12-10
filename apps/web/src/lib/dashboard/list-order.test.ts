@@ -41,3 +41,19 @@ test('an unknown stored order falls back to name', () => {
   expect(parseListOrder('date-desc')).toBe('date-desc');
   expect(parseListOrder('by-size')).toBe('name');
 });
+
+// New York is west of UTC, where the bug showed: midnight UTC is the evening
+// before. Restored afterwards, since other test files share this process.
+test('a bare date is that day in every zone; an instant is the reader’s day', async () => {
+  const zone = process.env.TZ;
+  process.env.TZ = 'America/New_York';
+  try {
+    const { formatListDate: format } = await import(`./list-order?zone=${Date.now()}`);
+    // Noon UTC is the 5th in New York too, so it names the right day.
+    expect(format('2025-05-05')).toBe(format('2025-05-05T12:00:00Z'));
+    // And the zone really is in effect: this instant is the 4th there.
+    expect(format('2025-05-05T00:00:00Z')).not.toBe(format('2025-05-05'));
+  } finally {
+    process.env.TZ = zone;
+  }
+});

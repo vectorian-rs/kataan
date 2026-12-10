@@ -381,7 +381,7 @@ pub(super) fn folder_files(
             .metadata()
             .and_then(|metadata| metadata.modified())
             .ok()
-            .map(kataan_core::time::iso8601_utc);
+            .and_then(kataan_core::time::iso8601_utc);
         files.push(FolderFileResponse {
             modified_at,
             extension: path
@@ -543,23 +543,31 @@ pub(super) fn direct_documents(
 /// fallback is what makes the list's date order usable at all: in the vault
 /// this was built against, 31 of 1,167 sidecars carry `updated_at`, because
 /// only writes through kataan stamp it.
+///
+/// A stored date wins over a newer mtime, so an edit made outside kataan does
+/// not move a dated document. That is deliberate: the vault is a git checkout,
+/// and a clone or branch switch sets every mtime to the moment it ran, which
+/// "the later of the two" would let bury every real stamp.
 fn document_modified_at(document: &kataan_core::vault::DocumentRecord) -> Option<String> {
     let metadata = &document.metadata;
     [&metadata.updated_at, &metadata.created_at]
         .into_iter()
         .flatten()
         .find_map(|value| kataan_core::time::Timestamp::parse(value).ok())
-        .map(|timestamp| timestamp.earliest_utc())
+        .map(|timestamp| timestamp.to_utc_string())
         .or_else(|| {
+            // Converted before comparing, so one file with an unrepresentable
+            // mtime leaves the other to date the document.
             [&document.markdown_path, &document.toml_path]
                 .into_iter()
                 .filter_map(|path| {
-                    std::fs::metadata(path)
+                    let modified = std::fs::metadata(path)
                         .and_then(|meta| meta.modified())
-                        .ok()
+                        .ok()?;
+                    Some((modified, kataan_core::time::iso8601_utc(modified)?))
                 })
-                .max()
-                .map(kataan_core::time::iso8601_utc)
+                .max_by_key(|(modified, _)| *modified)
+                .map(|(_, utc)| utc)
         })
 }
 

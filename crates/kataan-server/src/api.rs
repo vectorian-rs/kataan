@@ -65,8 +65,9 @@ pub struct FolderDocumentResponse {
     pub slug: String,
     pub markdown: String,
     pub toml: String,
-    /// When the document last changed, as ISO-8601 UTC: `updated_at`, else
-    /// `created_at`, else the later mtime of its markdown and sidecar. Absent
+    /// When the document last changed: `updated_at`, else `created_at`, else
+    /// the later mtime of its markdown and sidecar. An instant comes as
+    /// ISO-8601 UTC; a stored calendar day stays a bare `YYYY-MM-DD`. Absent
     /// only when none of those can be read.
     pub modified_at: Option<String>,
 }

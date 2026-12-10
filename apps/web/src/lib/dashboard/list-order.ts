@@ -27,11 +27,17 @@ const VIEWS: Record<ListOrder, { icon: typeof ArrowDownAZ; label: string; aria: 
   },
 };
 
-const DATE_FORMAT = new Intl.DateTimeFormat(undefined, {
+const DATE_OPTIONS: Intl.DateTimeFormatOptions = {
   year: 'numeric',
   month: 'short',
   day: 'numeric',
-});
+};
+/// An instant falls on a different day depending on where the reader is.
+const INSTANT_FORMAT = new Intl.DateTimeFormat(undefined, DATE_OPTIONS);
+/// A bare date is the same day everywhere. It parses as midnight UTC, so it is
+/// formatted in UTC; in the reader's zone it would be the day before anywhere
+/// west of Greenwich.
+const DAY_FORMAT = new Intl.DateTimeFormat(undefined, { ...DATE_OPTIONS, timeZone: 'UTC' });
 
 export function parseListOrder(value: string | null): ListOrder {
   return CYCLE.find((order) => order === value) ?? 'name';
@@ -59,9 +65,10 @@ export function orderEntries<T extends { modified_at?: string }>(
   return keyed.sort((left, right) => left.key - right.key || 0).map(({ entry }) => entry);
 }
 
-/// A row's date, in the reader's locale and zone.
+/// A row's date, in the reader's locale. An instant is shown in their zone; a
+/// bare `YYYY-MM-DD` is shown as that day.
 export function formatListDate(iso: string) {
-  return DATE_FORMAT.format(new Date(iso));
+  return (iso.includes('T') ? INSTANT_FORMAT : DAY_FORMAT).format(new Date(iso));
 }
 
 export function listOrder(): ListOrder {

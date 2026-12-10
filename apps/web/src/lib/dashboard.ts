@@ -72,6 +72,7 @@ import {
   renderFolderButton,
   renderFolderContents,
   reorderFolderContents,
+  showingFolderContents,
   type TreeActions,
 } from './dashboard/tree';
 import { advanceListOrder, renderListOrderButton } from './dashboard/list-order';
@@ -201,8 +202,29 @@ cancelButton.addEventListener('click', cancelEditing);
 function save() {
   // A refresh renders the saved document, but must not change selection: another
   // document may already be selected while its GET is still in flight.
-  void runAction(() => saveEditing((id, stale) => showDocument(id, { updateUrl: false, stale })), {
-    owns: 'document',
+  void runAction(
+    () =>
+      saveEditing(async (id, stale) => {
+        await showDocument(id, { updateUrl: false, stale });
+        // The save restamped `updated_at`, which moves the row under a date
+        // order. The list is a cached response until it is fetched again.
+        // Not gated on `stale`: it compares the open document by identity, and
+        // `showDocument` has just replaced it, so it is always true here.
+        // `restoreFolderList` carries its own guard against a newer navigation.
+        await refreshFolderList();
+      }),
+    { owns: 'document' },
+  );
+}
+
+/// Re-read the folder the list is showing, keeping the reader's selection.
+/// Search results are left alone: they are not this folder's list.
+async function refreshFolderList() {
+  const folder = selectedFolder;
+  if (!folder || !showingFolderContents()) return;
+  await restoreFolderList(folder, (response) => {
+    applyFolder(folder, response, { selectFirst: false });
+    updateActiveRows();
   });
 }
 
