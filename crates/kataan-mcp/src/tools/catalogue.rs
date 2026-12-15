@@ -13,13 +13,13 @@ pub fn list() -> Value {
     json!([
         tool(
             "search",
-            "Full-text keyword search across the vault. All filters are optional.",
+            "Find candidates by name, alias or a few distinctive words. All terms must match. Start with limit 5, then fetch the relevant ids. Use documents instead for known ids, relationships or structured lists.",
             json!({
                 "type": "object",
                 "properties": {
                     "q": { "type": "string", "description": "Query text (BM25 keyword match)." },
-                    "kind": { "type": "string", "description": "Restrict to a document kind." },
-                    "type": { "type": "string", "description": "Restrict to a document type." },
+                    "kind": { "type": "string", "description": "document, folder or file. Folder indexes can represent entities. Files have paths, not document ids." },
+                    "type": { "type": "string", "description": "Exact type only; documents includes subtypes." },
                     "status": { "type": "string", "description": "Restrict to a status." },
                     "facet": { "type": "string", "description": "Restrict to a facet." },
                     "path_prefix": { "type": "string", "description": "Restrict to ids under this folder prefix." },
@@ -35,7 +35,7 @@ pub fn list() -> Value {
         ),
         tool(
             "documents",
-            "List or batch-fetch documents. Replaces fetching ids one at a time. All filters optional; an empty query lists the vault. Returns metadata by default — ask for markdown only when you need bodies, since each one is a file read. Matching more documents than `limit` is an error, not a truncation: narrow the query or page with `offset`.",
+            "List by filters or batch-fetch ids. Use linked_to with direction and predicate to get matching neighbors directly. Returns summaries; include full for metadata or markdown for bodies. Set limit to page with offset; check total and missing. Without limit, too many matches is an error.",
             // Generated from `DocumentQuery` rather than written out here. The
             // hand-written copy carried thirteen property descriptions that had
             // to track the struct by hand, and had already drifted from it in
@@ -44,7 +44,7 @@ pub fn list() -> Value {
         ),
         tool(
             "list_folders",
-            "List the vault's type-to-folder mapping.",
+            "List root type-to-folder mappings, not all allowed locations. Types may also have patterns and local folder claims.",
             object(&[], &[]),
         ),
         tool(
@@ -64,7 +64,7 @@ pub fn list() -> Value {
         ),
         tool(
             "ontology",
-            "The vault's whole model in one call: every document type with the fields it declares and how many documents it has, every edge predicate with its permitted endpoint types, and `links` — the type-level graph of what may connect to what. Read this once before writing, rather than discovering the rules by being rejected.",
+            "Discover types, folder patterns, counts, fields and allowed relationships (not actual edges). Use for unfamiliar predicates or placement rules; schema is smaller for one type. No need before routine reads.",
             object(&[], &[]),
         ),
         tool("vault_info", "Return the vault configuration (index).", object(&[], &[])),
@@ -75,7 +75,7 @@ pub fn list() -> Value {
         ),
         tool(
             "subgraph",
-            "Export nodes and links for the whole vault in one call. Each edge appears once, in the direction it was authored. Expensive in context — a mid-sized vault is tens of thousands of tokens — so it refuses above 200 nodes rather than flooding you: filter by types/predicates, raise `limit` if you truly want the lot, and prefer `neighbors` when you only need one document's connections.",
+            "Export a graph, not a starting point for lookup. Each link uses its authored direction. Filter types to reduce nodes; predicates only reduce links. Use neighbors for one document.",
             schema_for::<super::args::SubgraphArgs>(),
         ),
         tool(

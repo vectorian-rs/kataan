@@ -18,12 +18,11 @@ interact with a vault two ways:
   directly and then run `rebuild-indexes` + `validate` (or the equivalent server
   endpoints).
 
-Either way, the guidance is the same: use the smallest useful context (vault and
-folder indexes first, metadata and graph summaries next, full Markdown only when
-needed), make small non-destructive changes, and preserve human-authored content
-and raw intake. Removing a document from active views is a `status = "archived"`
-change; deleting files is a human decision. `docs/kataan-agent-guide.md` (shipped
-in the CLI via `kataan guide`) is the operational reference.
+Start with [the question](kataan-agent-guide.md#start-here-answering-a-question-over-mcp),
+not a mandatory sequence of index reads. Make small non-destructive changes
+and preserve human-authored content and raw intake. Removing a document from
+active views is a `status = "archived"` change; deleting files is a human
+decision. `kataan-cli guide` prints the operational reference.
 
 ## Human and agent collaboration
 
@@ -128,11 +127,9 @@ stdio (no SDK dependency). It is **read + write**:
   `replace_edges_for_predicate` — routed through the
   validated mutation layer, with the search index refreshed after each write.
 
-Graph and bulk reads are shared with the HTTP API and the CLI over one
-implementation in `kataan_core::query`, so all three answer identically.
-`neighbors` is the only way to read incoming edges: `get_document` returns the
-raw `edges` table, which is outgoing-only, so the inverse and symmetric
-predicates declared in `ontology.toml` are invisible to it.
+HTTP and MCP share graph and bulk reads in `kataan_core::query`. The CLI also
+exposes the graph queries. `neighbors` and `documents` with `linked_to` can
+follow incoming edges. `get_document` only shows the authored edges table.
 
 Tool failures (unknown type, id collision, ontology-illegal edge, invalid status)
 surface as MCP `isError` results rather than corrupting the vault. Reads return
