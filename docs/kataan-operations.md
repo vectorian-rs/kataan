@@ -78,11 +78,12 @@ There is no cross-process file lock in v1. Mutating CLI commands should be avoid
 ## Boot and API modes
 
 A vault that cannot load prevents startup. A loadable vault can still have
-validation errors. GET /api/health reports liveness, not validity or write
-protection. Run POST /api/validate explicitly. Existing errors do not disable
-writes: restrict access or serve a disposable copy for read-only trials.
+validation errors. A successful `GET /api/health` proves liveness, not validity
+or permission to write. Run `POST /api/validate` explicitly. Existing errors do
+not disable writes. For trials, restrict access or serve a disposable copy;
+see the [agent guide](kataan-agent-guide.md) for server options.
 
-The HTTP API is read/write. Documents and edges can be created, updated and
+The HTTP API is read/write by default. Documents and edges can be created, updated and
 linked over HTTP as well as MCP:
 
 | Route | Does |
