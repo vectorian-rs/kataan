@@ -16,11 +16,7 @@
 use schemars::JsonSchema;
 use serde::Deserialize;
 
-use kataan_core::{
-    id::CanonicalId,
-    mutate::{DocumentEdit, NewDocument},
-    query::Direction,
-};
+use kataan_core::{id::CanonicalId, mutate::DocumentEdit, query::Direction};
 
 /// A tool that takes one canonical id.
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -78,17 +74,9 @@ pub(super) struct SubgraphArgs {
     pub limit: Option<usize>,
 }
 
-/// `create_document`. The document itself is `kataan_core`'s own
-/// [`NewDocument`], so this surface cannot accept a document the HTTP API would
-/// not.
-#[derive(Debug, Deserialize, JsonSchema)]
-pub(super) struct CreateArgs {
-    #[serde(flatten)]
-    pub document: NewDocument,
-}
-
 /// `update_document`: which document, and the edit to apply to it.
 #[derive(Debug, Deserialize, JsonSchema)]
+#[schemars(deny_unknown_fields)]
 pub(super) struct UpdateArgs {
     /// Canonical id of the document to update.
     pub id: String,

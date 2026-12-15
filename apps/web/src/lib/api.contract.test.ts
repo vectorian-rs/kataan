@@ -188,10 +188,12 @@ test('a write, and the read that follows it', async () => {
     'notes/sample',
     { body: '# Sample\n\nRewritten.\n', labels: ['contract'] },
     typeof before.metadata.updated_at === 'string' ? before.metadata.updated_at : '',
+    before.revision,
   );
   expect(written.ok).toBe(true);
 
   const after = await api.getDocument('notes/sample');
+  expect(after.revision).not.toBe(before.revision);
   expect(after.markdown).toContain('Rewritten.');
   expect(after.metadata.labels).toEqual(['contract']);
 });

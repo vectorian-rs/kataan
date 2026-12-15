@@ -84,6 +84,7 @@ pub struct FolderFileResponse {
 
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct DocumentResponse {
+    pub revision: String,
     pub id: String,
     pub type_folder: String,
     pub metadata: kataan_core::document::DocumentMetadata,

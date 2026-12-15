@@ -276,9 +276,7 @@ pub(super) fn document_response(
         .documents
         .get(&id)
         .ok_or_else(|| ApiError::not_found(format!("document `{id}` does not exist")))?;
-    let markdown_path = record.markdown_path.clone();
-    let metadata = record.metadata.clone();
-    document_response_from_parts(&id, metadata, &markdown_path, &loaded, theme)
+    document_response_from_parts(record, &loaded, theme)
 }
 
 pub(super) fn canonical_folder_response(
@@ -321,13 +319,13 @@ pub(super) fn canonical_folder_response(
 }
 
 pub(super) fn document_response_from_parts(
-    id: &kataan_core::id::CanonicalId,
-    metadata: kataan_core::document::DocumentMetadata,
-    markdown_path: &std::path::Path,
+    record: &kataan_core::vault::DocumentRecord,
     loaded: &kataan_core::vault::LoadedVault,
     theme: Option<&str>,
 ) -> Result<DocumentResponse, ApiError> {
-    let markdown = read_text_file(markdown_path)?;
+    let markdown = read_text_file(&record.markdown_path)?;
+    let id = &record.id;
+    let metadata = record.metadata.clone();
 
     let base_folder = if metadata.markdown == "index.md" {
         id.as_str()
@@ -347,6 +345,7 @@ pub(super) fn document_response_from_parts(
     })?;
 
     Ok(DocumentResponse {
+        revision: record.revision_for(&markdown),
         id: id.as_str().to_owned(),
         type_folder: id.top_level_folder().to_owned(),
         metadata,

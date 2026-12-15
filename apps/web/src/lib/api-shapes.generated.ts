@@ -80,6 +80,7 @@ export const documentResponse = object({
   id: string,
   markdown: string,
   metadata: documentMetadata,
+  revision: string,
   type_folder: string,
 });
 export type DocumentResponse = Infer<typeof documentResponse>;

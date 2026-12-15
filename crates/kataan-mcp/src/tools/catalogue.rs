@@ -81,11 +81,11 @@ pub fn list() -> Value {
         tool(
             "create_document",
             "Create a new document. Returns its canonical id. The vault is revalidated and reindexed.",
-            schema_for::<super::args::CreateArgs>(),
+            schema_for::<kataan_core::mutate::NewDocument>(),
         ),
         tool(
             "update_document",
-            "Update a document's body and/or metadata. Omitted fields are left unchanged.",
+            "Update a document's body and/or metadata. Pass expected_revision from get_document to detect intervening edits. Omitted fields are left unchanged.",
             schema_for::<super::args::UpdateArgs>(),
         ),
         tool(

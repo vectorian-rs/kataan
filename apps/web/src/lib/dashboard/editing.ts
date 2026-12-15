@@ -16,9 +16,8 @@ import { renderMetadata } from './panels';
 
 /// The document currently open in the reader, when it is one.
 ///
-/// Editing needs two things a rendered document does not carry: the Markdown
-/// source, and the `updated_at` it was read at — the precondition the server
-/// checks so a save cannot overwrite a change this tab never saw.
+/// Keep the original Markdown and the revision returned with the document.
+/// The legacy timestamp alone cannot detect an external Markdown edit.
 export interface OpenDocument {
   id: string;
   markdown: string;
@@ -108,18 +107,14 @@ export async function saveEditing(reopen: (id: string, stale: Stale) => Promise<
   pendingSaves.add(saving.id);
   renderEditControls();
 
-  // Body and metadata in one call: `update_document` applies them together, so
-  // a save either lands whole or is refused whole.
-  //
-  // The precondition is always sent, empty when the document has no
-  // `updated_at` — which is most of them in a hand-authored vault. Omitting it
-  // would mean no check at all, and the save could then overwrite an edit made
-  // while this tab sat open.
+  // Bind the save to both files the reader saw. Keep the legacy timestamp
+  // check too; a direct Markdown edit may leave that timestamp untouched.
   try {
     await updateDocument(
       saving.id,
       { body: documentEditor.value, ...readMetadataForm() },
       saving.updatedAt ?? '',
+      saving.document.revision,
     );
 
     // Identity alone misses a newer navigation whose GET has not finished.
