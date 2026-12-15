@@ -17,14 +17,14 @@ rust-embed = { version = "8", optional = true, features = ["mime-guess"] }
 percent-encoding = { version = "2", optional = true }
 anyhow.workspace = true
 axum.workspace = true
-ammonia = "4.2.5"
+ammonia = "4.2.5" # RustSec floor: RUSTSEC-2026-0533
 argh.workspace = true
 ignore.workspace = true
 kataan-core = { path = "../kataan-core" }
 kataan-search = { path = "../kataan-search" }
 lumis = { version = "0.9.0", default-features = false, features = ["lang-bash", "lang-c", "lang-cpp", "lang-haskell", "lang-javascript", "lang-json", "lang-markdown", "lang-python", "lang-rust", "lang-toml", "lang-typescript", "lang-yaml"] }
 notify = "6"
-pulldown-cmark = { version = "0.13.6" }
+pulldown-cmark = "0.13.6" # RustSec floor: RUSTSEC-2026-0433
 schemars.workspace = true
 serde.workspace = true
 serde_json.workspace = true
