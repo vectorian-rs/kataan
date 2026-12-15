@@ -10,14 +10,18 @@ import ThemeToggle from './ThemeToggle.astro';
   <div>
     <header class="panel-header app-header">
       <div>
-        <div id="vault-summary" class="app-subtitle">Loading vault…</div>
+        <div id="vault-summary" class="app-subtitle">
+          Loading vault…
+        </div>
       </div>
       <ThemeToggle />
     </header>
 
     <section class="search-panel" aria-label="Vault search">
       <form id="search-form" class="search-form">
-        <label class="visually-hidden" for="search-input">Search vault</label>
+        <label class="visually-hidden" for="search-input">
+          Search vault
+        </label>
         <input
           id="search-input"
           class="search-input"
@@ -27,26 +31,30 @@ import ThemeToggle from './ThemeToggle.astro';
           placeholder="Search vault…"
         />
       </form>
-      <div id="search-status" class="search-status muted">Checking search index…</div>
+      <div id="search-status" class="search-status muted">
+        Checking search index…
+      </div>
     </section>
 
     <FolderNav />
 
     <section class="section">
       <h2 class="section-heading">Diagnostics</h2>
-      <div id="diagnostics" class="list muted">No diagnostics yet.</div>
+      <div id="diagnostics" class="list muted">
+        No diagnostics yet.
+      </div>
     </section>
   </div>
 
   <div class="toolbar">
-    <button id="ontology-button" class="ui-button button-secondary toolbar-button" type="button"
-      >Model</button
-    >
-    <button id="validate-button" class="ui-button button-secondary toolbar-button" type="button"
-      >Validate</button
-    >
-    <button id="rebuild-button" class="ui-button button-primary toolbar-button" type="button"
-      >Rebuild</button
-    >
+    <button id="ontology-button" class="ui-button button-secondary toolbar-button" type="button">
+      Model
+    </button>
+    <button id="validate-button" class="ui-button button-secondary toolbar-button" type="button">
+      Validate
+    </button>
+    <button id="rebuild-button" class="ui-button button-primary toolbar-button" type="button">
+      Rebuild
+    </button>
   </div>
 </aside>

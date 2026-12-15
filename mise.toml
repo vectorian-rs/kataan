@@ -6,7 +6,7 @@ config_roots = [
 ]
 
 [tools]
-bun = "1.3.10"
+bun = "1.4.5"
 rust = { version = "1.99.1", components = "rustfmt,clippy" }
 
 [env]
@@ -111,6 +111,18 @@ run = [
   "bun --filter @kataan/web build",
   "cargo test --locked -p kataan-server --release --test server",
 ]
+
+# Advisory feeds change independently of the lockfiles. Keep this online
+# check separate from the reproducible build/test gate.
+[tasks.audit]
+description = "Check both lockfiles for known vulnerabilities (RustSec + npm)"
+tools = { "cargo:cargo-audit" = "0.23.0" }
+run = """
+status=0
+cargo audit || status=1
+bun audit || status=1
+exit "$status"
+"""
 
 [tasks.check]
 description = "Run Rust format/tests/clippy and web format/type checks + build"

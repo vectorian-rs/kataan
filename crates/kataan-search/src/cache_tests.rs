@@ -69,7 +69,7 @@ fn legacy_artifact_cache_is_retired_on_lazy_search_and_upgrade_is_idempotent() {
         status.item_count,
         status.document_count + status.folder_count
     );
-    let stale_fts: usize = raw
+    let stale_fts: i64 = raw
         .query_row(
             "SELECT COUNT(*) FROM search_fts WHERE search_fts MATCH 'privatetoken'",
             [],
@@ -126,7 +126,7 @@ fn legacy_artifact_invalidation_rolls_back_and_fails_closed_on_error() {
     assert!(metadata_value(&raw, "artifact_ignore_policy")
         .unwrap()
         .is_none());
-    let fts: usize = raw
+    let fts: i64 = raw
         .query_row(
             "SELECT COUNT(*) FROM search_fts WHERE search_fts MATCH 'privatetoken'",
             [],
@@ -137,7 +137,7 @@ fn legacy_artifact_invalidation_rolls_back_and_fails_closed_on_error() {
         fts, 1,
         "partial FTS deletion must roll back with the failed items deletion"
     );
-    let facets: usize = raw
+    let facets: i64 = raw
         .query_row(
             "SELECT COUNT(*) FROM search_facets WHERE facet = 'privatefacet'",
             [],
@@ -231,7 +231,7 @@ fn failed_population_after_cache_recovery_cannot_resurrect_private_rows() {
         let raw = Connection::open(index.path()).unwrap();
         assert_eq!(
             raw.query_row("SELECT COUNT(*) FROM search_fts", [], |row| row
-                .get::<_, usize>(0))
+                .get::<_, i64>(0))
                 .unwrap(),
             0,
             "{state}"
