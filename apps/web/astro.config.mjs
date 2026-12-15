@@ -2,7 +2,7 @@ import { defineConfig } from 'astro/config';
 
 const apiTarget = process.env.KATAAN_API_PROXY_TARGET ?? 'http://127.0.0.1:3001';
 const webHost = process.env.KATAAN_WEB_HOST ?? '127.0.0.1';
-const webPort = Number.parseInt(process.env.KATAAN_WEB_PORT ?? '3000', 10);
+const webPort = Number.parseInt(process.env.KATAAN_WEB_PORT ?? '3003', 10);
 
 // The web app is a client-routed SPA: every route renders the same shell and
 // `lib/dashboard` reads window.location to decide what to load from the API.
@@ -13,7 +13,8 @@ const webPort = Number.parseInt(process.env.KATAAN_WEB_PORT ?? '3000', 10);
 const spaFallbackDev = {
   name: 'kataan:spa-fallback-dev',
   hooks: {
-    'astro:server:setup': ({ server }) => {
+    'astro:server:setup': ({ server, logger }) => {
+      logger.info(`/api → ${new URL(apiTarget).origin}`);
       server.middlewares.use((req, _res, next) => {
         const url = req.url ?? '/';
         // What counts as an asset is named, not guessed from an extension.

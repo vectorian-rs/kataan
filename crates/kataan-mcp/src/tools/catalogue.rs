@@ -13,13 +13,13 @@ pub fn list() -> Value {
     json!([
         tool(
             "search",
-            "Find candidates by name, alias or a few distinctive words. All terms must match. Start with limit 5, then fetch the relevant ids. Use documents instead for known ids, relationships or structured lists.",
+            "Full-text keyword search across the vault. All filters are optional.",
             json!({
                 "type": "object",
                 "properties": {
                     "q": { "type": "string", "description": "Query text (BM25 keyword match)." },
-                    "kind": { "type": "string", "description": "document, folder or file. Folder indexes can represent entities. Files have paths, not document ids." },
-                    "type": { "type": "string", "description": "Exact type only; documents includes subtypes." },
+                    "kind": { "type": "string", "description": "Restrict to a document kind." },
+                    "type": { "type": "string", "description": "Restrict to a document type." },
                     "status": { "type": "string", "description": "Restrict to a status." },
                     "facet": { "type": "string", "description": "Restrict to a facet." },
                     "path_prefix": { "type": "string", "description": "Restrict to ids under this folder prefix." },
@@ -64,7 +64,7 @@ pub fn list() -> Value {
         ),
         tool(
             "ontology",
-            "Discover types, folder patterns, counts, fields and allowed relationships (not actual edges). Use for unfamiliar predicates or placement rules; schema is smaller for one type. No need before routine reads.",
+            "Discover types, folder patterns, counts, fields and allowed relationships (not actual edges). Use for unfamiliar predicates; schema is smaller for one type. Folder-local type_folders claims are not listed. No need before routine reads.",
             object(&[], &[]),
         ),
         tool("vault_info", "Return the vault configuration (index).", object(&[], &[])),

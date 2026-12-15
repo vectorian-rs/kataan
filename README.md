@@ -46,6 +46,7 @@ to answer “Which note used the pilot, and what did it decide?” in one call.
 
 - **Hot reload:** with the example server above running, use
   `KATAAN_API_PROXY_TARGET=http://127.0.0.1:3019 mise run dev-web`.
+  Check the logged API target before editing: it should be port **3019**.
   Astro uses port 3003 (`KATAAN_WEB_PORT`); the default API target is port 3001.
 - **Standalone release:** `mise run build-app` builds `target/release/kataan-server`
   with the UI embedded. Debug builds read `apps/web/dist` from disk. For an
@@ -58,4 +59,4 @@ to answer “Which note used the pilot, and what did it decide?” in one call.
 
 [Vault format](docs/kataan-format.md) · [Type placement](docs/kataan-type-scopes.md) ·
 [Operations](docs/kataan-operations.md) · [Graph and analytics](docs/kataan-analytics-guide.md) ·
-[Retrieval review](docs/agent-retrieval-review.md)
+[Search](docs/search.md)

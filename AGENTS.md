@@ -23,7 +23,8 @@ These are repository rules. To **use a vault** instead, start with the
 | Astro UI and client contracts | `apps/web` |
 
 Verify the premise of an issue against current code. Report stale assumptions
-on the issue. Put shared rules in one place, not in each transport or walker.
+on the issue. Share rules: when only validation learned to recurse into tables,
+the loader missed nested references and every target looked absent.
 
 ## Before committing
 
@@ -33,10 +34,12 @@ on the issue. Put shared rules in one place, not in each transport or walker.
 2. Keep source files **under 800 lines**, including tests. Split by concern;
    check test names, attributes, doc comments and executed counts after a split.
 3. For fixes, prove the regression test fails without the fix. Assert on the
-   mechanism: a clean diff doesn't prove a write was skipped. For refactors,
+   mechanism: a clean diff hid rewrites (check inodes); a rejected edge once
+   failed on an unknown predicate, not the type under test. For refactors,
    compare observable behavior before and after.
 4. Before optimizing, measure a representative workload and a control on a
-   real-scale copy. Hashing, parsing and writing have different costs.
+   real-scale copy. Rebuild took 9.3s vs validation's 0.20s on the same
+   files: investigate writes before caching hashes.
 5. Explain the problem, trade-offs, measurements and deliberate omissions in
    the commit message. Don't just restate the diff.
 
@@ -59,6 +62,6 @@ on the issue. Put shared rules in one place, not in each transport or walker.
 - Preserved mtimes do not prove content equality. Atomic rename replaces the
   inode; preserve destination permissions, account for umask, and don't assume
   ownership can be restored. Avoid `Path::join("")` when building IDs.
-- After installing, verify resolution with `which -a`. Prefer `cargo install`
-  over overwriting a running Mach-O binary; copying in place can invalidate
-  its signature.
+- After installing, verify resolution with `which -a`. Never copy over an
+  existing Mach-O binary, running or not. macOS can kill the result (invalid
+  signature, exit 137). Use `cargo install` or remove the old binary first.

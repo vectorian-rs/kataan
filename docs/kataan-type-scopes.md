@@ -5,8 +5,7 @@ type scopes, multi-folder types, and extends`. The resolver lives in
 `kataan-core/src/scope.rs`; this document is kept as the rationale behind it.
 
 The original migration sketch below is historical. The deck pilot is already
-in use. See the [retrieval review](agent-retrieval-review.md) before splitting
-more types. The [example projects index](../examples/vault/projects/index.toml)
+in use. Split types only for a distinct query, validation rule or workflow. The [example projects index](../examples/vault/projects/index.toml)
 shows a folder-local claim.
 
 ## The problem it solved

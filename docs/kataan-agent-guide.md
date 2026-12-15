@@ -70,13 +70,13 @@ cargo run -p kataan-cli -- <command>
 Start the API server:
 
 ```sh
-kataan-server --vault <vault-path> --bind 127.0.0.1:3001
+kataan-server --vault <vault-path> --bind 127.0.0.1:3019
 ```
 
 When running from this repository without an installed binary, use:
 
 ```sh
-cargo run -p kataan-server -- --vault <vault-path> --bind 127.0.0.1:3001
+mise run server -- --vault <vault-path> --bind 127.0.0.1:3019
 ```
 
 Useful agent/read endpoints:
@@ -133,12 +133,12 @@ POST /api/rebuild-indexes
 Examples:
 
 ```sh
-curl http://127.0.0.1:3001/api/health
-curl http://127.0.0.1:3001/api/vault
-curl http://127.0.0.1:3001/api/folders
-curl http://127.0.0.1:3001/api/documents/notes/example-note
-curl -X POST http://127.0.0.1:3001/api/rebuild-indexes
-curl -X POST http://127.0.0.1:3001/api/validate
+curl http://127.0.0.1:3019/api/health
+curl http://127.0.0.1:3019/api/vault
+curl http://127.0.0.1:3019/api/folders
+curl http://127.0.0.1:3019/api/documents/notes/example-note
+curl -X POST http://127.0.0.1:3019/api/rebuild-indexes
+curl -X POST http://127.0.0.1:3019/api/validate
 ```
 
 The HTTP API reads *and* writes: `POST /api/documents`, `PATCH
@@ -151,9 +151,8 @@ and then call `POST /api/rebuild-indexes` and `POST /api/validate`.
 
 `kataan-mcp` exposes the vault to MCP clients (Claude Desktop, IDE agents) as
 typed tools over stdio, and is the recommended way for an agent to **write** the
-vault: every mutation goes through the validated mutation layer, so the result is
-always well-formed (correct id, sidecar, checksums, folder indexes, and
-ontology-legal edges), and the search index is refreshed after each write.
+vault. Mutations check the requested changes, not whole-vault validity.
+Search refresh is best effort; a failed refresh does not undo a write.
 
 ```sh
 kataan-mcp --vault <vault-path>
@@ -182,12 +181,9 @@ Two things worth knowing about `update_document`:
   not mention are left alone. Reserved keys kataan defines itself are refused —
   they have their own arguments. Patched fields are validated against the type's
   `[nodes.*]` schema exactly as a create is.
-- **`expected_updated_at` makes a write safe.** Pass the `updated_at` you read,
-  and the write is refused if the document has changed since. Pass an empty
-  string when the document has no `updated_at` at all — that means "expected to
-  have none", and it is the common case in a hand-authored vault. Omitting the
-  argument means no check, so a read-modify-write can silently discard whatever
-  landed in between.
+- **`expected_updated_at` checks the timestamp only.** Pass the stamp you read
+  (empty string if absent). Omitting it skips the check. Direct edits may
+  leave the stamp unchanged, even after rebuilding indexes.
 
 ### Reading results
 
@@ -469,11 +465,11 @@ and `desc`:
 
 ```sh
 # what changed most recently
-curl 'localhost:3001/api/documents?order=updated_at&desc=true&limit=20'
+curl 'localhost:3019/api/documents?order=updated_at&desc=true&limit=20'
 # or the `documents` tool with
 #   { "order": "updated_at", "desc": true, "limit": 20 }
 
-curl 'localhost:3001/api/documents?after=2026-01-01&before=2026-12-31&order=occurred_at'
+curl 'localhost:3019/api/documents?after=2026-01-01&before=2026-12-31&order=occurred_at'
 ```
 
 Bounds are inclusive and compared at their own precision, so a bare
