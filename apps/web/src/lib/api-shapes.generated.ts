@@ -28,6 +28,7 @@ import {
 export const folderDocument = object({
   id: string,
   markdown: string,
+  modified_at: optional(string),
   slug: string,
   toml: string,
 });
@@ -35,6 +36,7 @@ export type FolderDocument = Infer<typeof folderDocument>;
 
 export const folderFile = object({
   extension: optional(string),
+  modified_at: optional(string),
   name: string,
   path: string,
 });

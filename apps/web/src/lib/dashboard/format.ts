@@ -44,7 +44,11 @@ export function fileExtensionClass(extension: string | undefined) {
   return normalized ? `file-ext-${normalized}` : 'file-ext-none';
 }
 
-export function isHighlightableFile(file: FolderFile) {
+/// What opening a file needs: enough to fetch it and pick a preview. A file
+/// reached by URL has only its path, so this is all that can be derived.
+export type FileRef = Pick<FolderFile, 'name' | 'path' | 'extension'>;
+
+export function isHighlightableFile(file: FileRef) {
   return new Set([
     'bash',
     'c',

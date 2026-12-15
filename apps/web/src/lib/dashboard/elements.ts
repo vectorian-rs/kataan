@@ -17,6 +17,7 @@ export const propertiesToggle = requireElement<HTMLButtonElement>('properties-to
 export const vaultSummary = requireElement<HTMLElement>('vault-summary');
 export const foldersEl = requireElement<HTMLElement>('folders');
 export const documentsEl = requireElement<HTMLElement>('documents');
+export const listOrderButton = requireElement<HTMLButtonElement>('list-order');
 export const diagnosticsEl = requireElement<HTMLElement>('diagnostics');
 export const folderTitle = requireElement<HTMLElement>('folder-title');
 export const breadcrumb = requireElement<HTMLElement>('breadcrumb');

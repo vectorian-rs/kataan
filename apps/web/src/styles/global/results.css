@@ -213,3 +213,8 @@
 .search-result-row:hover {
   color: var(--accent);
 }
+
+/* A row's date, shown while the list is ordered by it. */
+.row-date {
+  font-size: var(--font-size-0);
+}

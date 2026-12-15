@@ -32,11 +32,26 @@ pub fn unix_timestamp_string() -> String {
 /// The current instant as ISO-8601 UTC with a `Z` suffix, e.g.
 /// `2026-08-29T18:30:00Z`. This is the form every vault-facing timestamp takes.
 pub fn iso8601_utc_now() -> String {
-    format_utc(
-        OffsetDateTime::now_utc()
-            .replace_nanosecond(0)
-            .unwrap_or_else(|_| OffsetDateTime::now_utc()),
-    )
+    format_whole_seconds(OffsetDateTime::now_utc())
+}
+
+/// `at` as ISO-8601 UTC, to whole seconds — the form [`iso8601_utc_now`]
+/// stamps, and the one filesystem times are reported in.
+///
+/// `None` when `at` is outside the years `time` can represent (±9999). A
+/// filesystem will store a stranger mtime than that, and `OffsetDateTime`'s
+/// `From<SystemTime>` panics on one rather than refusing it, which took down
+/// the folder listing that happened to contain the file.
+pub fn iso8601_utc(at: SystemTime) -> Option<String> {
+    let at = match at.duration_since(UNIX_EPOCH) {
+        Ok(after) => OffsetDateTime::UNIX_EPOCH.checked_add(after.try_into().ok()?),
+        Err(before) => OffsetDateTime::UNIX_EPOCH.checked_sub(before.duration().try_into().ok()?),
+    }?;
+    Some(format_whole_seconds(at))
+}
+
+fn format_whole_seconds(at: OffsetDateTime) -> String {
+    format_utc(at.replace_nanosecond(0).unwrap_or(at))
 }
 
 /// The next transaction stamp for a record whose previous one was `previous`,
@@ -152,6 +167,19 @@ impl Timestamp {
         self.precision
     }
 
+    /// This timestamp with any offset resolved: an instant as ISO-8601 UTC, a
+    /// calendar day as the bare date.
+    ///
+    /// The day stays a day. Sent as midnight UTC it would read as the previous
+    /// day anywhere west of Greenwich; as a date it still sorts at that
+    /// midnight, because ECMAScript parses a date-only string as UTC.
+    pub fn to_utc_string(&self) -> String {
+        match self.precision {
+            Precision::Instant => format_utc(self.span().0),
+            Precision::Day => self.raw.clone(),
+        }
+    }
+
     /// The span of real time this timestamp covers, in UTC, inclusive at both
     /// ends.
     ///
@@ -254,6 +282,32 @@ fn parse_full_date(raw: &str) -> Result<Precision, TimestampError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_unrepresentable_system_time_is_none_not_a_panic() {
+        let day = std::time::Duration::from_secs(86_400);
+        // ~27,000 years either side of the epoch: valid `SystemTime`s on every
+        // 64-bit platform, and outside the range `time` can hold.
+        let far = day * 10_000_000;
+        assert_eq!(iso8601_utc(UNIX_EPOCH + far), None);
+        assert_eq!(iso8601_utc(UNIX_EPOCH - far), None);
+        assert_eq!(
+            iso8601_utc(UNIX_EPOCH + std::time::Duration::from_millis(1_000_000_000_500))
+                .as_deref(),
+            Some("2001-09-09T01:46:40Z"),
+        );
+        assert_eq!(
+            iso8601_utc(UNIX_EPOCH - day).as_deref(),
+            Some("1969-12-31T00:00:00Z")
+        );
+    }
+
+    #[test]
+    fn utc_string_resolves_offsets_and_keeps_a_day_a_day() {
+        let utc = |value| Timestamp::parse(value).unwrap().to_utc_string();
+        assert_eq!(utc("2026-03-01T10:00:00+02:00"), "2026-03-01T08:00:00Z");
+        assert_eq!(utc("2025-05-05"), "2025-05-05");
+    }
 
     #[test]
     fn accepts_both_rfc_3339_productions_and_remembers_which() {
