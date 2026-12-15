@@ -129,6 +129,7 @@ pub struct HighlightResponse {
 }
 
 #[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct PathQuery {
     pub path: String,
 }
@@ -141,11 +142,13 @@ pub struct ValidateResponse {
 
 /// Just the theme, for routes that take their id from the path.
 #[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct ThemeQuery {
     pub theme: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct NeighborsQuery {
     pub id: String,
     pub predicate: Option<String>,
@@ -156,6 +159,7 @@ pub struct NeighborsQuery {
 /// `types` and `predicates` accept comma-separated lists; absent or empty means
 /// no filter on that axis.
 #[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct SubgraphQuery {
     #[serde(default)]
     pub types: kataan_core::wire::Csv,
@@ -166,6 +170,7 @@ pub struct SubgraphQuery {
 }
 
 #[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct FileQuery {
     pub path: String,
     pub theme: Option<String>,

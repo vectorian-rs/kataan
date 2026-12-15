@@ -148,10 +148,16 @@ pub struct LinkedTo {
 ///
 /// [`link_filter`]: Self::link_filter
 #[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct DocumentQuery {
     /// Fetch these ids specifically. Order is preserved and unresolved ids are
     /// reported in `missing` rather than failing the call.
-    #[serde(default)]
+    #[serde(
+        default,
+        deserialize_with = "nonempty_ids",
+        skip_serializing_if = "Csv::is_empty"
+    )]
+    #[schemars(length(min = 1))]
     pub ids: Csv,
     /// Restrict to a document type. Subtypes count: a type declaring
     /// `extends = "company"` is matched by `type = "company"`.
@@ -169,10 +175,10 @@ pub struct DocumentQuery {
     /// Restrict to documents with an edge to this id.
     #[serde(default)]
     pub linked_to: Option<String>,
-    /// With `linked_to`: restrict to one predicate. Ignored without it.
+    /// Restrict to one predicate. Requires `linked_to`.
     #[serde(default)]
     pub predicate: Option<String>,
-    /// With `linked_to`: which direction to follow. Ignored without it.
+    /// Which direction to follow. A non-default direction requires `linked_to`.
     #[serde(default)]
     pub direction: Direction,
     /// Keep documents whose `occurred_at` is on or after this bound.
@@ -208,19 +214,26 @@ pub struct DocumentQuery {
     /// clamp, and omitting it errors rather than truncating when more than 100
     /// documents match — a caller rebuilding a graph must not be able to
     /// mistake a partial answer for a complete one.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "crate::wire::positive_limit")]
+    #[schemars(range(min = 1, max = 1000))]
     pub limit: Option<usize>,
     /// How many matches to skip. Use with `limit` to page.
     #[serde(default)]
     pub offset: usize,
 }
 
+fn nonempty_ids<'de, D: serde::Deserializer<'de>>(d: D) -> std::result::Result<Csv, D::Error> {
+    let ids = Csv::deserialize(d)?;
+    if ids.is_empty() {
+        return Err(serde::de::Error::custom(
+            "ids must not be empty; omit for a listing",
+        ));
+    }
+    Ok(ids)
+}
+
 impl DocumentQuery {
     /// The edge filter, assembled from the three flat fields.
-    ///
-    /// `predicate` and `direction` mean nothing on their own — an edge filter
-    /// needs something to be linked *to* — so they are silently ignored without
-    /// `linked_to` rather than narrowing anything.
     pub fn link_filter(&self) -> Option<LinkedTo> {
         self.linked_to.as_ref().map(|id| LinkedTo {
             id: id.clone(),
@@ -287,6 +300,13 @@ pub struct DocumentPage {
 pub fn documents(vault: &LoadedVault, query: &DocumentQuery) -> Result<DocumentPage> {
     // A caller who passes `limit` has chosen a page size and gets one; a caller
     // who passes none is protected from a silently truncated answer instead.
+    if query.linked_to.is_none()
+        && (query.predicate.is_some() || query.direction != Direction::Both)
+    {
+        return Err(Error::InvalidRequest(
+            "predicate and direction require linked_to".to_owned(),
+        ));
+    }
     let chose_limit = query.limit.is_some();
     let limit = query.limit.unwrap_or(DEFAULT_DOCUMENT_LIMIT);
     if limit > MAX_DOCUMENT_LIMIT {
@@ -354,8 +374,9 @@ pub fn documents(vault: &LoadedVault, query: &DocumentQuery) -> Result<DocumentP
     // document in the vault when no `ids` were given.
     let path_prefix = query
         .path_prefix
-        .as_ref()
-        .map(|prefix| (prefix.as_str(), format!("{prefix}/")));
+        .as_deref()
+        .map(crate::wire::path_prefix)
+        .map(|prefix| (prefix, format!("{prefix}/")));
 
     let matched: Vec<&CanonicalId> = candidates
         .into_iter()

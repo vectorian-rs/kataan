@@ -13,7 +13,7 @@
 
 ## Summary
 
-Kataan search should start simple: a local, derived SQLite index using FTS5 for keyword search over vault documents and lightweight artifact metadata. PDFs are indexed by metadata only in v1 because they are usually generated outputs/artifacts, not source knowledge.
+Kataan search should start simple: a local, derived SQLite index using FTS5 for keyword search over vault documents and lightweight artifact metadata. The original proposal below included PDF metadata. The shipping index skips PDFs entirely.
 
 Semantic/vector search can be added later as an optional sidecar using USearch and Reciprocal Rank Fusion (RRF), but it should not be part of the first implementation.
 
@@ -130,9 +130,9 @@ Not yet indexed: binaries, and the metadata (size, mtime, checksum) that a
 metadata-only entry would carry. A file that cannot be read as text is skipped
 entirely rather than entered as a name.
 
-### PDFs
+### PDFs (proposal only)
 
-PDFs are metadata-only in v1.
+If PDF indexing is added, start with metadata only.
 
 Index:
 
@@ -243,14 +243,6 @@ Search should support:
 - facet counts for narrowing results
 
 Empty query may return recent or all indexed items with filters applied, but this can be deferred.
-
-## MCP lookup
-
-Use `search({"q":"pilot","limit":5,"compact":true})` when selecting sources.
-This skips the aggregate count queries and omits only the top-level `facets`.
-Hit order, snippets, individual facets, filters and paging are unchanged.
-Omit `compact` or set it to `false` for counts across all matching items.
-HTTP search always includes counts.
 
 ## Server API
 

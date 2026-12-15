@@ -375,5 +375,8 @@ fn facets_for(metadata: &DocumentMetadata, ancestors: &[String]) -> Vec<String> 
     facets
 }
 
+mod folder;
+pub use folder::{Folder, FolderChild};
+
 #[cfg(test)]
 mod tests;

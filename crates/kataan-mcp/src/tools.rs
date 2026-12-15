@@ -77,12 +77,21 @@ pub fn call(vault: &Path, name: &str, args: &Value) -> Result<String> {
         "search" => search(vault, args),
         "get_document" => get_document(vault, args),
         "documents" => documents(vault, args),
-        "list_folders" => list_folders(vault),
+        "list_folders" => {
+            parse_args::<NoArgs>(name, args)?;
+            list_folders(vault)
+        }
         "get_folder" => get_folder(vault, args),
         "resolve_path" => resolve_path(vault, args),
         "schema" => schema(vault, args),
-        "ontology" => ontology(vault),
-        "vault_info" => vault_info(vault),
+        "ontology" => {
+            parse_args::<NoArgs>(name, args)?;
+            ontology(vault)
+        }
+        "vault_info" => {
+            parse_args::<NoArgs>(name, args)?;
+            vault_info(vault)
+        }
         "neighbors" => neighbors(vault, args),
         "subgraph" => subgraph(vault, args),
         "create_document" => create_document(vault, args),
@@ -133,6 +142,14 @@ fn list_folders(vault: &Path) -> Result<String> {
 fn get_folder(vault: &Path, args: &Value) -> Result<String> {
     let id = canonical("id", &parse_args::<IdArgs>("get_folder", args)?.id)?;
     let loaded = LoadedVault::load(vault)?;
+    let ignore = kataan_core::ignore::VaultIgnore::load(vault)?;
+    if let kataan_core::vault::Folder::FileBacked(children) = loaded.folder(&id, &ignore)? {
+        let folders = children
+            .into_iter()
+            .map(|child| child.id)
+            .collect::<Vec<_>>();
+        return to_pretty(&json!({"id":id.as_str(),"folders":folders,"documents":[]}));
+    }
     let (mut folders, mut documents) = (Vec::new(), Vec::new());
     for child in loaded.graph.children_of(&id) {
         let is_folder = loaded
@@ -398,6 +415,7 @@ mod tests {
     }
 
     mod compact_search;
+    mod lookups;
 
     #[test]
     fn update_document_changes_body() {

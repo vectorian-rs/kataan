@@ -19,6 +19,23 @@ fn indexed_vault(name: &str) -> (std::path::PathBuf, SearchIndex) {
 }
 
 #[test]
+fn compact_skips_count_sql_for_browse_and_fts() {
+    let (root, index) = indexed_vault("compact-counts");
+    for q in [None, Some("sample".to_owned())] {
+        let query = SearchQuery {
+            q,
+            ..Default::default()
+        };
+        COUNT_QUERIES.set(0);
+        assert!(!index.search_compact(&query).unwrap().results.is_empty());
+        assert_eq!(COUNT_QUERIES.get(), 0);
+        index.search(&query).unwrap();
+        assert_eq!(COUNT_QUERIES.get(), 1);
+    }
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
 fn connections_use_wal_for_concurrent_read_and_reindex() {
     let root = temp_dir("wal");
     kataan_core::init::init_vault(&root, "Search Test").unwrap();
