@@ -32,6 +32,12 @@ export interface OpenDocument {
 
 let openDocument: OpenDocument | null = null;
 let editing = false;
+let readOnly = false;
+
+export function setReadOnly(value: boolean) {
+  readOnly = value;
+  renderEditControls();
+}
 // Keyed by id rather than object identity: leaving and returning to A must not
 // allow a second save while A's first is pending. B can still be edited/saved.
 const pendingSaves = new Set<string>();
@@ -52,7 +58,7 @@ export function setOpenDocument(document: OpenDocument | null) {
 /// when reading one, Save/Cancel while editing.
 export function renderEditControls() {
   const hasDocument = openDocument !== null;
-  editButton.hidden = !hasDocument || editing;
+  editButton.hidden = readOnly || !hasDocument || editing;
   saveButton.hidden = !editing;
   cancelButton.hidden = !editing;
   documentEditor.hidden = !editing;
@@ -66,7 +72,7 @@ export function renderEditControls() {
 }
 
 export function beginEditing() {
-  if (!openDocument || isSaving()) return;
+  if (readOnly || !openDocument || isSaving()) return;
   editing = true;
   renderMetadataForm(openDocument.document, openDocument.schema);
   documentEditor.value = openDocument.markdown;

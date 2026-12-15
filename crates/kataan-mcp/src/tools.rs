@@ -65,9 +65,8 @@ fn refresh_search_for(vault: &Path, changed: &kataan_core::id::CanonicalId) -> R
 }
 
 /// Rebuild the FTS index from the current vault state.
-pub fn reindex_search(vault: &Path) -> Result<()> {
-    let loaded = LoadedVault::load(vault)?;
-    SearchIndex::open_default(vault)?.reindex_loaded(&loaded)?;
+pub fn reindex_search(loaded: &LoadedVault) -> Result<()> {
+    SearchIndex::open_default(&loaded.root)?.reindex_loaded(loaded)?;
     Ok(())
 }
 

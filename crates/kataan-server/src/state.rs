@@ -13,6 +13,9 @@ use crate::{
 
 #[derive(Debug, Clone)]
 pub struct AppState {
+    pub read_only: bool,
+    /// Historical result of POST /validate, never a permission check.
+    pub last_validation_ok: Arc<RwLock<Option<bool>>>,
     pub vault_path: Arc<PathBuf>,
     // The loaded vault is shared behind an `Arc` so read handlers clone a
     // refcount instead of deep-copying every document, graph edge, and type
@@ -60,6 +63,8 @@ impl AppState {
         let ignore = load_ignore(&vault_path);
         let search = SearchIndex::at_default_path(&vault_path);
         Ok(Self {
+            read_only: false,
+            last_validation_ok: Arc::default(),
             vault_path: Arc::new(vault_path),
             vault: Arc::new(RwLock::new(Arc::new(loaded))),
             ignore: Arc::new(RwLock::new(ignore)),

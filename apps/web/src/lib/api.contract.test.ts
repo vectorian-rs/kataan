@@ -104,6 +104,12 @@ afterAll(() => {
 // assertion — the extra checks are there to prove the call reached real data
 // rather than an empty success.
 
+test('health reports vault access separately from liveness', async () => {
+  const health = await api.getHealth();
+  expect(health.loaded).toBe(true);
+  expect(health.read_only).toBe(false);
+});
+
 test('vault index', async () => {
   const index = await api.getVault();
   expect(index.name).toBe('Contract');

@@ -3,7 +3,7 @@ use axum::{
     http::HeaderMap,
     http::{header, HeaderValue, StatusCode},
     response::IntoResponse,
-    routing::{delete, get, patch, post, put},
+    routing::{get, patch, post},
     Json, Router,
 };
 use schemars::JsonSchema;
@@ -21,6 +21,8 @@ pub use write::{add_edge, create_document, remove_edge, replace_edges, update_do
 pub struct HealthResponse {
     pub ok: bool,
     pub loaded: bool,
+    pub read_only: bool,
+    pub last_validation_ok: Option<bool>,
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
@@ -213,6 +215,27 @@ fn reject_cross_site(headers: &HeaderMap) -> Result<(), ApiError> {
     Ok(())
 }
 
+// Gate the routes before extraction: a malformed write is still a write.
+// Validation and the derived search cache do not modify vault files.
+fn vault_writes(read_only: bool) -> Router<AppState> {
+    let routes = Router::new()
+        .route("/documents", post(create_document))
+        .route("/documents/*id", patch(update_document))
+        .route(
+            "/edges",
+            post(add_edge).delete(remove_edge).put(replace_edges),
+        )
+        .route("/rebuild-indexes", post(rebuild_indexes));
+    if !read_only {
+        return routes;
+    }
+    routes.route_layer(axum::middleware::from_fn(
+        |_: axum::extract::Request, _: axum::middleware::Next| async {
+            ApiError::forbidden("vault is read-only")
+        },
+    ))
+}
+
 pub fn router(state: AppState) -> Router {
     // The API owns the `/api` prefix in one place; unknown `/api/*` paths get a
     // 404 from this nested router rather than falling through to the UI shell.
@@ -235,13 +258,8 @@ pub fn router(state: AppState) -> Router {
         .route("/ontology", get(ontology))
         .route("/folders/*folder", get(folder))
         .route("/documents/*id", get(document))
-        .route("/documents", post(create_document))
-        .route("/documents/*id", patch(update_document))
-        .route("/edges", post(add_edge))
-        .route("/edges", delete(remove_edge))
-        .route("/edges", put(replace_edges))
         .route("/validate", post(validate))
-        .route("/rebuild-indexes", post(rebuild_indexes))
+        .merge(vault_writes(state.read_only))
         // Own the miss: an unknown /api/* path is a 404, not the SPA shell that
         // the outer fallback would otherwise serve (axum propagates it here).
         .fallback(|| async { StatusCode::NOT_FOUND });
@@ -290,7 +308,13 @@ where
 
 pub async fn health(State(state): State<AppState>) -> Json<HealthResponse> {
     let loaded = state.vault.read().is_ok();
-    Json(HealthResponse { ok: true, loaded })
+    let last_validation_ok = state.last_validation_ok.read().ok().and_then(|v| *v);
+    Json(HealthResponse {
+        ok: true,
+        loaded,
+        read_only: state.read_only,
+        last_validation_ok,
+    })
 }
 
 pub async fn watch_status(State(state): State<AppState>) -> Json<WatchStatus> {
@@ -545,6 +569,7 @@ pub async fn validate(
         let report =
             kataan_core::validate::validate(state.vault_path.as_ref()).map_err(core_error)?;
         let ok = report.is_ok();
+        if let Ok(mut last) = state.last_validation_ok.write() { *last = Some(ok); }
         let diagnostics = report
             .diagnostics
             .iter()

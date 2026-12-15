@@ -17,6 +17,7 @@ import {
   documentResponse,
   fileResponse,
   foldersResponse,
+  healthResponse,
   highlightResponse,
   okResponse,
   ontologyResponse,
@@ -44,6 +45,10 @@ export type SearchQuery = {
   limit?: number;
   offset?: number;
 };
+
+export async function getHealth() {
+  return getJson('/api/health', healthResponse);
+}
 
 export async function getVault() {
   return getJson('/api/vault', vaultIndex);

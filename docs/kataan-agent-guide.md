@@ -130,6 +130,19 @@ kataan-mcp --vault <vault-path>
 cargo run -p kataan-mcp -- --vault <vault-path>
 ```
 
+**For discovery, append `--read-only` to either `kataan-mcp` or `kataan-server`.**
+MCP hides and refuses mutation tools. HTTP returns 403 for document and edge
+writes and folder rebuilds; the watcher reports drift without repairing it.
+Validation and search reindexing remain available. Keep the search cache
+(`XDG_CACHE_HOME`) in a trusted directory outside the vault. The location is
+checked at startup, not sandboxed. This restricts that process, not other
+clients, shell commands or direct edits.
+
+`GET /api/health` reports `read_only` separately from liveness and the last
+explicit validation result (`last_validation_ok`, null until checked). Run
+`POST /api/validate` for current diagnostics. Loadable vaults with errors
+remain repairable by default; validation does not toggle permissions.
+
 Tools:
 
 - Reads — `search`, `get_document`, `documents`, `list_folders`, `get_folder`,

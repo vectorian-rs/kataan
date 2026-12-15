@@ -111,6 +111,14 @@ export const foldersResponse = object({
 });
 export type FoldersResponse = Infer<typeof foldersResponse>;
 
+export const healthResponse = object({
+  last_validation_ok: optional(boolean),
+  loaded: boolean,
+  ok: boolean,
+  read_only: boolean,
+});
+export type HealthResponse = Infer<typeof healthResponse>;
+
 export const highlightResponse = object({
   extension: optional(string),
   html: string,

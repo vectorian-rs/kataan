@@ -25,6 +25,10 @@ struct Cli {
     /// address to bind (default 127.0.0.1:3001)
     #[argh(option, default = "String::from(\"127.0.0.1:3001\")")]
     bind: String,
+
+    /// prevent vault writes, including automatic index repairs (search still uses a cache)
+    #[argh(switch)]
+    read_only: bool,
 }
 
 #[tokio::main]
@@ -32,14 +36,21 @@ async fn main() {
     init_tracing();
 
     let cli: Cli = argh::from_env();
-    let state = match AppState::new(cli.vault) {
+    let mut state = match AppState::new(cli.vault) {
         Ok(state) => state,
         Err(error) => {
             error!(error = %error, "failed to load vault");
             std::process::exit(1);
         }
     };
-    info!("loaded vault successfully");
+    state.read_only = cli.read_only;
+    if state.read_only {
+        if let Err(error) = kataan_search::check_read_only_cache(&state.vault_path) {
+            error!(%error, "cannot use search cache in read-only mode");
+            std::process::exit(1);
+        }
+    }
+    info!(read_only = state.read_only, "loaded vault successfully");
     watch::spawn_watcher(state.clone());
 
     let app = api::router(state);
