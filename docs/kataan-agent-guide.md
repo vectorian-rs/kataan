@@ -185,7 +185,7 @@ Two things worth knowing about `update_document`:
   (empty string if absent). Omitting it skips the check. Direct edits may
   leave the stamp unchanged, even after rebuilding indexes.
 
-### Reading results
+Choosing a read tool:
 
 - `documents` includes subtypes. `search` filters by exact type and can return
   folders and text files as well as ordinary documents. A folder index can be
@@ -388,8 +388,8 @@ If you create document pairs inside a folder and skip the folder index, `kataan-
 
 ## Creating or updating content as an agent
 
-Prefer MCP mutations. Check the target first and pass `expected_updated_at`
-on updates. Preserve sources; use `derived_from` for provenance when the vault
+Prefer MCP mutations. Check the target first and use the edit preconditions
+above on updates. Preserve sources; use `derived_from` for provenance when the vault
 permits it. Use canonical IDs, not folder names or display titles, for edges.
 
 ## Re-indexing

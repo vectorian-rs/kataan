@@ -44,7 +44,7 @@ pub fn list() -> Value {
         ),
         tool(
             "list_folders",
-            "List root type-to-folder mappings, not all allowed locations. Types may also have patterns and local folder claims.",
+            "List the vault's type-to-folder mapping.",
             object(&[], &[]),
         ),
         tool(
@@ -64,7 +64,7 @@ pub fn list() -> Value {
         ),
         tool(
             "ontology",
-            "Discover types, folder patterns, counts, fields and allowed relationships (not actual edges). Use for unfamiliar predicates; schema is smaller for one type. Folder-local type_folders claims are not listed. No need before routine reads.",
+            "The vault's whole model in one call: every document type with the fields it declares and how many documents it has, every edge predicate with its permitted endpoint types, and `links` — the type-level graph of what may connect to what. Read this once before writing, rather than discovering the rules by being rejected.",
             object(&[], &[]),
         ),
         tool("vault_info", "Return the vault configuration (index).", object(&[], &[])),
