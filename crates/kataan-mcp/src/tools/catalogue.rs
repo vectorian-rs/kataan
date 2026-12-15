@@ -24,6 +24,7 @@ pub fn list() -> Value {
                     "facet": { "type": "string", "description": "Restrict to a facet." },
                     "path_prefix": { "type": "string", "description": "Restrict to ids under this folder prefix." },
                     "limit": { "type": "integer", "minimum": 1, "maximum": 100, "description": "Results per page, default 20. Values above 100 are clamped to 100. `facets` always count the whole match set, not this page, so they do not change as you page." },
+                    "compact": { "type": "boolean", "default": false, "description": "Use true for lookup: omit aggregate facet counts, keeping each hit and its facets." },
                     "offset": { "type": "integer", "minimum": 0 }
                 }
             }),

@@ -22,6 +22,15 @@ use kataan_core::{
     query::Direction,
 };
 
+/// Presentation is MCP-specific; filters and paging use the same query as HTTP.
+#[derive(Deserialize)]
+pub(super) struct SearchArgs {
+    #[serde(default)]
+    pub compact: bool,
+    #[serde(flatten)]
+    pub query: kataan_search::SearchQuery,
+}
+
 /// A tool that takes one canonical id.
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]

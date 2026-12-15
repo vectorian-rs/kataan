@@ -244,6 +244,14 @@ Search should support:
 
 Empty query may return recent or all indexed items with filters applied, but this can be deferred.
 
+## MCP lookup
+
+Use `search({"q":"pilot","limit":5,"compact":true})` when selecting sources.
+This skips the aggregate count queries and omits only the top-level `facets`.
+Hit order, snippets, individual facets, filters and paging are unchanged.
+Omit `compact` or set it to `false` for counts across all matching items.
+HTTP search always includes counts.
+
 ## Server API
 
 Add endpoints:

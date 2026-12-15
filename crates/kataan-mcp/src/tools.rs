@@ -16,7 +16,7 @@ use kataan_core::{
     schema::schema_response,
     vault::{LoadedVault, Vault},
 };
-use kataan_search::{SearchIndex, SearchQuery};
+use kataan_search::SearchIndex;
 
 mod args;
 mod catalogue;
@@ -95,9 +95,13 @@ pub fn call(vault: &Path, name: &str, args: &Value) -> Result<String> {
 }
 
 fn search(vault: &Path, args: &Value) -> Result<String> {
-    let query: SearchQuery = parse_args("search", args)?;
-    let response = SearchIndex::open_default(vault)?.search(&query)?;
-    to_pretty(&response)
+    let SearchArgs { query, compact } = parse_args("search", args)?;
+    let index = SearchIndex::open_default(vault)?;
+    if compact {
+        to_pretty(&index.search_compact(&query)?)
+    } else {
+        to_pretty(&index.search(&query)?)
+    }
 }
 
 fn get_document(vault: &Path, args: &Value) -> Result<String> {
@@ -392,6 +396,8 @@ mod tests {
         assert_eq!(document["markdown"], "hello world");
         assert_eq!(document["metadata"]["type"], "note");
     }
+
+    mod compact_search;
 
     #[test]
     fn update_document_changes_body() {
