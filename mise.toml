@@ -36,6 +36,15 @@ description = "Install dependencies and run Astro type checks"
 depends = ["install"]
 run = "bun --filter @kataan/web check"
 
+[tasks.check-docs]
+description = "Check active documentation links, dev overrides, CLI and MCP quickstarts"
+depends = ["install"]
+run = [
+  "bun scripts/check-docs.mjs",
+  "cargo test --locked -p kataan-cli --test cli",
+  "cargo test --locked -p kataan-mcp --bin kataan-mcp onboarding",
+]
+
 [tasks.test]
 description = "Build the web UI, then run all Rust tests"
 # The default `embed-ui` feature makes rust-embed require apps/web/dist at
@@ -102,6 +111,8 @@ description = "Run Rust format/tests/clippy and web format/type checks + build"
 depends = ["build-web"]
 run = [
   "cargo fmt --check",
+  # The workspace tests below already include the CLI and MCP examples.
+  "bun scripts/check-docs.mjs",
   "cargo test --locked",
   "cargo clippy --locked --all-targets -- -D warnings",
   # The API-only build has its own `#[cfg]` paths (the `/` explainer, the

@@ -31,6 +31,7 @@ the loader missed nested references and every target looked absent.
 1. Run **`mise run check`**. It must pass. It builds the UI before Rust,
    tests both server configurations and checks formatting, Clippy, web types
    and tests. Run `mise run check-release` for embedded UI changes.
+   `mise run check-docs` runs just the onboarding, link and dev-target checks.
 2. Keep source files **under 800 lines**, including tests. Split by concern;
    check test names, attributes, doc comments and executed counts after a split.
 3. For fixes, prove the regression test fails without the fix. Assert on the

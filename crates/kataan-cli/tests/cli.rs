@@ -22,10 +22,33 @@ fn guide_prints_the_agent_guide_to_stdout() {
     let output = kataan().arg("guide").output().expect("run guide");
     assert!(output.status.success());
     let stdout = String::from_utf8(output.stdout).unwrap();
-    assert!(
-        stdout.starts_with("# Kataan CLI guide"),
-        "unexpected guide output: {stdout:.40}"
+    assert_eq!(
+        stdout.trim_end(),
+        include_str!("../../../docs/kataan-agent-guide.md").trim_end()
     );
+}
+
+#[test]
+fn example_validates_and_links_the_decision_to_its_source() {
+    let vault = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/vault");
+    let output = kataan()
+        .arg("validate")
+        .arg(&vault)
+        .arg("--json")
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(report["diagnostics"], serde_json::json!([]));
+    let output = kataan()
+        .args(["graph", "neighbors"])
+        .arg(&vault)
+        .args(["raw/pilot", "--direction", "in"])
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    let graph: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(graph["in"]["derived"][0]["id"], "projects/release-window");
 }
 
 #[test]
