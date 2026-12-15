@@ -68,7 +68,7 @@ export async function refreshSearchStatus() {
   }
 }
 
-export async function runSearch(value: string, actions: SearchActions) {
+export async function runSearch(value: string, actions: SearchActions, facet?: string) {
   const query = value.trim();
   const requestId = ++activeSearchRequest;
 
@@ -91,7 +91,7 @@ export async function runSearch(value: string, actions: SearchActions) {
 
   renderSearchLoading(query);
   try {
-    const response = await searchVault({ q: query, limit: 50 });
+    const response = await searchVault({ q: query, facet, limit: 50 });
     if (requestId !== activeSearchRequest) return;
     renderSearchResults(response, actions);
   } catch (error) {
@@ -168,22 +168,13 @@ function renderSearchFacetSummary(facets: SearchResponse['facets'], actions: Sea
       pill.className = 'pill search-facet-button';
       pill.type = 'button';
       pill.textContent = `${facet} ${count}`;
-      pill.addEventListener('click', () => actions.run(() => runSearchWithFacet(facet, actions)));
+      pill.addEventListener('click', () =>
+        actions.run(() => runSearch(searchInput.value, actions, facet)),
+      );
       return pill;
     }),
   );
   return wrapper;
-}
-
-async function runSearchWithFacet(facet: string, actions: SearchActions) {
-  const query = searchInput.value.trim();
-  if (!query) return;
-  renderSearchLoading(query);
-  try {
-    renderSearchResults(await searchVault({ q: query, facet, limit: 50 }), actions);
-  } catch (error) {
-    renderSearchListError(error);
-  }
 }
 
 async function openSearchResult(result: SearchResult, actions: SearchActions) {
