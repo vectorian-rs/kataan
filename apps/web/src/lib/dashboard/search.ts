@@ -6,13 +6,7 @@
 //! selects) so the navigation token that guards against interleaved clicks
 //! stays on one side of the boundary rather than being passed across it.
 
-import {
-  getSearchStatus,
-  searchVault,
-  type SearchResponse,
-  type SearchResult,
-  type SearchStatus,
-} from '../api';
+import { getSearchStatus, searchVault, type SearchResponse, type SearchResult } from '../api';
 
 import { clickableRow, emptyListNote, listSection } from './dom';
 import { documentsEl, folderTitle, searchInput } from './elements';
@@ -39,7 +33,7 @@ export interface SearchActions {
   run: (action: () => Promise<void>, options?: { owns?: 'document' }) => void;
 }
 
-let searchStatus: SearchStatus | null = null;
+let statusRequest = 0;
 let searchDebounce: number | undefined;
 
 /// Bumped by every query and by anything that supersedes one, so a slow
@@ -62,13 +56,15 @@ export function scheduleSearch(actions: SearchActions) {
 }
 
 export async function refreshSearchStatus() {
+  const request = ++statusRequest;
   try {
-    searchStatus = await getSearchStatus();
-    renderSearchStatus(searchStatus);
+    const status = await getSearchStatus();
+    if (request === statusRequest) renderSearchStatus(status);
+    return status;
   } catch (error) {
-    searchStatus = null;
     const message = error instanceof Error ? error.message : String(error);
-    setSearchStatusMessage(`Search unavailable: ${message}`);
+    if (request === statusRequest) setSearchStatusMessage(`Search unavailable: ${message}`);
+    return null;
   }
 }
 
@@ -81,11 +77,14 @@ export async function runSearch(value: string, actions: SearchActions) {
     return;
   }
 
-  if (!searchStatus) {
-    await refreshSearchStatus();
+  // Boot-time status can outlive an external edit or a failed refresh.
+  const status = await refreshSearchStatus();
+  if (requestId !== activeSearchRequest) return;
+  if (!status) {
+    renderSearchListError('Unable to check the search index.');
+    return;
   }
-
-  if (!searchStatus?.exists || searchStatus.item_count === 0) {
+  if (!status.last_indexed_at) {
     renderMissingSearchIndex(query);
     return;
   }

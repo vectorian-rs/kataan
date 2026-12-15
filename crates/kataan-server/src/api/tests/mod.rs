@@ -3,6 +3,7 @@
 //! The fixtures live here because every group builds the same test vault.
 
 mod artifact_search;
+mod freshness;
 mod query;
 mod reads;
 mod timestamps;

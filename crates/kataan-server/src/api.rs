@@ -318,10 +318,11 @@ pub async fn search(
 
 pub async fn search_status(
     State(state): State<AppState>,
-) -> Result<Json<kataan_search::SearchStatus>, ApiError> {
+) -> Result<Json<crate::freshness::SearchStatus>, ApiError> {
     blocking(move || {
-        kataan_search::SearchIndex::status_for_vault(state.vault_path.as_ref())
-            .map_err(ApiError::from)
+        let index = kataan_search::SearchIndex::status_for_vault(state.vault_path.as_ref())
+            .map_err(ApiError::from)?;
+        Ok(state.freshness.status(index))
     })
     .await
     .map(Json)
@@ -338,8 +339,14 @@ pub async fn search_reindex(
     // document stays unsearchable until something writes again.
     blocking(move || {
         let _writer = state.lock_writes();
-        let loaded = read_loaded_vault(&state)?;
-        state.search.reindex_loaded(&loaded).map_err(ApiError::from)
+        // Do not republish stale metadata if this request beats the watcher.
+        let result = (|| {
+            state.reload().map_err(core_error)?;
+            let loaded = read_loaded_vault(&state)?;
+            state.search.reindex_loaded(&loaded).map_err(ApiError::from)
+        })();
+        state.freshness.rebuilt(result.is_ok());
+        result
     })
     .await
     .map(Json)
@@ -581,6 +588,7 @@ pub async fn rebuild_indexes(
     // then overwritten by this rebuild's older reconstruction of the sidecar.
     blocking(move || {
         let _writer = state.lock_writes();
+        state.freshness.changed();
         kataan_core::rebuild::rebuild_indexes(state.vault_path.as_ref()).map_err(core_error)?;
         state.reload().map_err(core_error)?;
         info!(vault = %state.vault_path.display(), "reloaded vault after rebuild");

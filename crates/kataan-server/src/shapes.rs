@@ -45,12 +45,13 @@ fn roots(generator: &mut SchemaGenerator) -> Vec<Schema> {
         CanonicalFolderResponse, DocumentResponse, FileResponse, FoldersResponse,
         HighlightResponse, OkResponse, ValidateResponse,
     };
+    use crate::freshness::SearchStatus;
     use kataan_core::{
         index::VaultConfig,
         schema::{OntologyResponse, TomlSchemaResponse},
         vault::ResolvedDocument,
     };
-    use kataan_search::{ReindexResponse, SearchResponse, SearchStatus};
+    use kataan_search::{ReindexResponse, SearchResponse};
 
     roots![
         VaultConfig,

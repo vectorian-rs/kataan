@@ -245,7 +245,11 @@ export const searchResponse = object({
 });
 export type SearchResponse = Infer<typeof searchResponse>;
 
+export const searchState = literals('missing', 'unverified', 'indexed', 'stale', 'failed');
+export type SearchState = Infer<typeof searchState>;
+
 export const searchStatus = object({
+  action: optional(string),
   document_count: number,
   exists: boolean,
   file_count: number,
@@ -253,6 +257,8 @@ export const searchStatus = object({
   index_path: string,
   item_count: number,
   last_indexed_at: optional(string),
+  reason: optional(string),
+  state: searchState,
 });
 export type SearchStatus = Infer<typeof searchStatus>;
 
