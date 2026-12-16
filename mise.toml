@@ -118,12 +118,20 @@ bun audit || status=1
 exit "$status"
 """
 
+[tasks.check-retrieval]
+description = "Replay 20 synthetic questions over read-only MCP (Python 3.10+)"
+run = [
+  "cargo build --locked -p kataan-cli -p kataan-mcp",
+  "python3 -B eval/retrieval/run.py",
+]
+
 [tasks.check]
 description = "Run Rust format/tests/clippy and web format/type checks + build"
 depends = ["build-web"]
 run = [
   "cargo fmt --check",
   # The workspace tests below already include the CLI and MCP examples.
+  "mise run check-retrieval",
   "bun scripts/check-docs.mjs",
   "cargo test --locked",
   "cargo clippy --locked --all-targets -- -D warnings",
