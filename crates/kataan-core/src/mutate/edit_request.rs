@@ -1,3 +1,4 @@
+use crate::wire::present_or_absent;
 use std::collections::BTreeMap;
 
 /// Fields to change on an existing document. `None` leaves a field unchanged.
@@ -14,16 +15,10 @@ pub struct DocumentPatch {
     /// May be used with expected_revision; direct edits need not update this.
     #[serde(default)]
     pub expected_updated_at: Option<String>,
-    /// Absent leaves the status alone, `null` removes it, a value sets it.
-    ///
-    /// Three states, so the outer `Option` is the patch and the inner one is
-    /// the value — the same JSON Merge Patch convention `fields` uses. With a
-    /// single `Option`, `null` and "not mentioned" were the same thing, so the
-    /// form's blank option reported a successful save and changed nothing.
+    /// Omit to keep, null to clear, or set a value.
     #[serde(default, deserialize_with = "present_or_absent")]
     pub status: Option<Option<String>>,
-    /// Absent leaves it alone, `null` removes it, a value sets it. See
-    /// [`status`](Self::status).
+    /// Event date or instant. Omit to keep, null to clear.
     #[serde(default, deserialize_with = "present_or_absent")]
     pub occurred_at: Option<Option<String>>,
     #[serde(default)]
@@ -32,21 +27,7 @@ pub struct DocumentPatch {
     pub labels: Option<Vec<String>>,
     #[serde(default)]
     pub actor: Option<String>,
-    /// Custom sidecar keys to set or remove.
-    ///
-    /// `Some(value)` sets the key, `None` removes it — the JSON Merge Patch
-    /// convention, where a null means "delete this". An empty map changes
-    /// nothing, so the type's own default is "leave the extras alone".
-    ///
-    /// Without this, a field could be set when a document was created and never
-    /// changed again through any surface: `create_document` took `extra` and
-    /// nothing could touch it afterwards. Every consumer that models anything
-    /// in a custom key — which is what `[nodes.*]` schemas exist to describe —
-    /// had a write-once vault.
-    ///
-    /// Keys kataan defines itself are rejected, as they are on create: they
-    /// have their own patch fields, and writing them here would emit the key
-    /// twice.
+    /// Set custom keys; null removes a key. Reserved keys are rejected.
     #[serde(default)]
     #[schemars(with = "BTreeMap<String, Option<serde_json::Value>>")]
     pub fields: BTreeMap<String, Option<toml::Value>>,
@@ -66,17 +47,4 @@ pub struct DocumentEdit {
     pub body: Option<String>,
     #[serde(flatten)]
     pub patch: DocumentPatch,
-}
-
-/// Deserialize a field that may be absent, `null`, or a value.
-///
-/// `Option<Option<T>>` alone is not enough: serde collapses a `null` into the
-/// outer `None`, which is exactly the ambiguity being removed. Called only when
-/// the key is present, so reaching it at all means "the caller mentioned this".
-fn present_or_absent<'de, T, D>(deserializer: D) -> std::result::Result<Option<T>, D::Error>
-where
-    T: serde::Deserialize<'de>,
-    D: serde::Deserializer<'de>,
-{
-    T::deserialize(deserializer).map(Some)
 }

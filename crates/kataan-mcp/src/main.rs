@@ -310,6 +310,22 @@ mod tests {
     }
 
     #[test]
+    fn discovery_stays_within_its_context_budget() {
+        let message = request(1, "tools/list", Value::Null);
+        // Bound the actual UTF-8 catalogue, without coupling CI to a tokenizer.
+        for (read_only, count, budget) in [(false, 16, 14_500), (true, 11, 8_500)] {
+            let response = dispatch(no_vault(), read_only, &message).unwrap();
+            let result = &response["result"];
+            assert_eq!(result["tools"].as_array().unwrap().len(), count);
+            let bytes = result.to_string().len();
+            assert!(
+                bytes <= budget,
+                "read_only={read_only}: {bytes} > {budget} bytes"
+            );
+        }
+    }
+
+    #[test]
     fn ping_replies_empty() {
         let response = handle_message(no_vault(), &request(3, "ping", Value::Null)).unwrap();
         assert_eq!(response["result"], json!({}));

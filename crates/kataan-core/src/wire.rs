@@ -16,6 +16,20 @@ use serde::{
     Deserialize, Deserializer, Serialize,
 };
 
+/// With serde(default), omission yields None. Present values must satisfy T:
+/// String rejects null, Option<String> allows an explicit clear.
+///
+/// `Option<Option<T>>` alone is not enough: serde collapses a `null` into the
+/// outer `None`, which is exactly the ambiguity being removed. Called only when
+/// the key is present, so reaching it at all means "the caller mentioned this".
+pub fn present_or_absent<'de, T, D>(deserializer: D) -> std::result::Result<Option<T>, D::Error>
+where
+    T: serde::Deserialize<'de>,
+    D: serde::Deserializer<'de>,
+{
+    T::deserialize(deserializer).map(Some)
+}
+
 /// Documents and search accept the same literal path spelling.
 pub fn path_prefix(value: &str) -> &str {
     value.trim_end_matches('/')

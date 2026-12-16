@@ -28,7 +28,7 @@ not `notes/`. It declares `derived_from`; this vault names the incoming directio
 try keywords before concluding the information is absent.
 
 Stop once you have the evidence. Only write when asked. For one type consult
-`schema`; for unfamiliar types and allowed relationships use `ontology`.
+`schema`; for unfamiliar vocabulary use `ontology({"summary":true})`.
 
 ## Core commands
 
@@ -177,7 +177,7 @@ Tools:
 
 - Reads — `search`, `get_document`, `documents`, `list_folders`, `get_folder`,
   `resolve_path`, `neighbors`, `subgraph`, `schema`, `ontology`, `vault_info`
-  (return JSON).
+  (return minified JSON; whitespace inside Markdown is preserved).
 - Writes — `create_document` (type, title, body, optional parent/aliases/labels/
   status/occurred_at/fields), `update_document` (id, optional body/status/
   aliases/labels/occurred_at/fields/expected_updated_at/expected_revision), `add_edge` (source,
@@ -218,6 +218,11 @@ Choosing a read tool:
   name if declared, otherwise the authored name. Symmetric links appear under
   `out` at both ends. `get_document` only shows what that document declares.
 - For a path to a document or its sidecar, `resolve_path` gives the ID.
+- For graph size only, `subgraph({"summary":true})` returns `node_count` and
+  `link_count`. Use `types` to restrict nodes and `predicates` to restrict links.
+  Normal exports default to 200 nodes, counts to 5,000. Both refuse rather
+  than truncate above `limit` or the hard caps (5,000 nodes, 20,000 links).
+  For one document use `neighbors`; for large exports prefer the CLI.
 
 Note the UI route for a document is simply its canonical id
 (`/organizations/datasentics`), and Markdown links between documents are
@@ -525,10 +530,18 @@ curl .../api/ontology
 MCP: the `schema` tool takes a vault type name (`person`, `project`) as well as
 kataan's own kinds, and returns that type's `[nodes.*]` declaration — which
 fields are required and what type each must be — plus a `toml_template` with
-every required field already present at the right TOML shape. The `ontology`
-tool returns the whole model at once.
+every required field already present at the right TOML shape.
 
-`ontology` gives you three things:
+For MCP ontology discovery, choose one selector:
+
+- `ontology({"summary":true})` lists type and declared predicate names only.
+- `ontology({"predicate":"derived_from"})` returns one rule, including its
+  inverse if declared. Use the authored name, not the inverse label.
+- `ontology({"relationships_for":"note"})` returns `edges` allowing that
+  type at either endpoint, including inherited and wildcard permissions.
+
+Unknown names are errors. With no arguments `ontology({})` still gives the
+full model:
 
 - `types` — each with `folders`, `extends`, `required`, `fields`, and how many
   documents exist (`document_count`, and `folder_index_count` of those that are
