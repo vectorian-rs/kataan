@@ -168,6 +168,8 @@ pub struct SubgraphQuery {
     pub types: kataan_core::wire::Csv,
     #[serde(default)]
     pub predicates: kataan_core::wire::Csv,
+    #[serde(default)]
+    pub summary: bool,
     /// Lowers the node ceiling; omitted means `MAX_SUBGRAPH_NODES`.
     pub limit: Option<usize>,
 }
@@ -334,13 +336,13 @@ pub async fn watch_status(State(state): State<AppState>) -> Json<WatchStatus> {
 pub async fn search(
     State(state): State<AppState>,
     Query(query): Query<kataan_search::SearchQuery>,
-) -> Result<Json<kataan_search::SearchResponse>, ApiError> {
+) -> Result<Json<kataan_search::SearchView>, ApiError> {
     // SQLite is a blocking API however small the query.
     blocking(move || {
         let loaded = read_loaded_vault(&state)?;
         state
             .search
-            .search_with_types(&query, Some(&loaded.type_registry))
+            .search_view(&query, false, Some(&loaded.type_registry))
             .map_err(|error| match error.downcast::<kataan_core::Error>() {
                 Ok(core) => core_error(core),
                 Err(other) => ApiError::from(other),
@@ -515,7 +517,7 @@ pub async fn neighbors(
 pub async fn subgraph(
     State(state): State<AppState>,
     Query(query): Query<SubgraphQuery>,
-) -> Result<Json<kataan_core::query::Subgraph>, ApiError> {
+) -> Result<Json<kataan_core::views::GraphView>, ApiError> {
     // Walks every node and every edge, then serializes the lot — unbounded CPU
     // is exactly what the pool is for, and the ceiling in core is what stops the
     // response body being unbounded too.
@@ -529,6 +531,7 @@ pub async fn subgraph(
             query.predicates.as_slice(),
             query.limit,
         )
+        .map(|graph| graph.into_view(query.summary))
         .map_err(core_error)
     })
     .await
@@ -545,15 +548,14 @@ pub async fn document(
         .map(Json)
 }
 
-/// The vault's whole model — types, their declared fields, and the legal edges
-/// between them — in one call.
 pub async fn ontology(
     State(state): State<AppState>,
-) -> Result<Json<kataan_core::schema::OntologyResponse>, ApiError> {
+    Query(query): Query<kataan_core::views::OntologyQuery>,
+) -> Result<Json<kataan_core::views::OntologyView>, ApiError> {
     // Counts every document by type, so it scales with the vault.
     blocking(move || {
         let loaded = read_loaded_vault(&state)?;
-        Ok(kataan_core::schema::ontology_response(&loaded))
+        query.resolve(&loaded).map_err(core_error)
     })
     .await
     .map(Json)

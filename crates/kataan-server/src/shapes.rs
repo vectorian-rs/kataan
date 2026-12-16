@@ -48,14 +48,21 @@ fn roots(generator: &mut SchemaGenerator) -> Vec<Schema> {
     use crate::freshness::SearchStatus;
     use kataan_core::{
         index::VaultConfig,
-        schema::{OntologyResponse, TomlSchemaResponse},
+        schema::{OntologyEdge, OntologyResponse, TomlSchemaResponse},
         vault::ResolvedDocument,
+        views::{GraphSummary, OntologySummary, RelationshipRules},
     };
-    use kataan_search::{ReindexResponse, SearchResponse};
+    use kataan_search::{ReindexResponse, SearchPage, SearchResponse};
 
     roots![
         VaultConfig,
+        // Register each wire shape separately: the request selects the response.
         OntologyResponse,
+        OntologySummary,
+        OntologyEdge,
+        RelationshipRules,
+        GraphSummary,
+        SearchPage,
         FoldersResponse,
         CanonicalFolderResponse,
         DocumentResponse,

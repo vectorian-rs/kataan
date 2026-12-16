@@ -194,6 +194,7 @@ def subtypes(http, mcp, tools):
                 if op == "search":
                     assert full == mcp(op, compact=False, **page)
                     facets = {f["facet"]: f["count"] for f in full.pop("facets")}
+                    assert full == http(op, compact=True, **page)
                     assert facets.get("slides", 0) == len(expected) and ("pitch" in facets) == (
                         k in expected
                     )

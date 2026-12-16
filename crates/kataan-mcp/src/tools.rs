@@ -101,17 +101,13 @@ pub fn call(vault: &Path, name: &str, args: &Value) -> Result<String> {
 }
 
 fn search(vault: &Path, args: &Value) -> Result<String> {
-    let SearchArgs { query, compact } = parse_args("search", args)?;
+    let query: kataan_search::SearchQuery = parse_args("search", args)?;
     let index = SearchIndex::open_default(vault)?;
     let types = query
         .include_subtypes
         .map(|_| kataan_core::types::TypeRegistry::load(&Vault::open(vault)?))
         .transpose()?;
-    if compact {
-        to_json(&index.search_compact_with_types(&query, types.as_ref())?)
-    } else {
-        to_json(&index.search_with_types(&query, types.as_ref())?)
-    }
+    to_json(&index.search_view(&query, kataan_search::mcp_compact_default(), types.as_ref())?)
 }
 
 fn get_document(vault: &Path, args: &Value) -> Result<String> {

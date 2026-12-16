@@ -18,21 +18,6 @@ use serde::Deserialize;
 
 use kataan_core::{id::CanonicalId, mutate::DocumentEdit, query::Direction};
 
-fn compact_by_default() -> bool {
-    true
-}
-
-/// Presentation is MCP-specific; filters and paging use the same query as HTTP.
-#[derive(Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub(super) struct SearchArgs {
-    /// Set false to include aggregate facet counts. Hits always keep their facets.
-    #[serde(default = "compact_by_default")]
-    pub compact: bool,
-    #[serde(flatten)]
-    pub query: kataan_search::SearchQuery,
-}
-
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub(super) struct NoArgs {}
@@ -59,30 +44,6 @@ pub(super) struct PathArgs {
 pub(super) struct SchemaArgs {
     /// Vault type, document, folder-index, vault, type-definition, ontology or edge-predicate.
     pub kind: String,
-}
-
-#[derive(Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub(super) struct OntologyArgs {
-    /// Type and predicate names only.
-    #[serde(default)]
-    pub summary: bool,
-    /// One declared predicate, not its inverse label.
-    #[serde(
-        default,
-        deserialize_with = "kataan_core::wire::present_or_absent",
-        skip_serializing_if = "Option::is_none"
-    )]
-    #[schemars(with = "String")]
-    pub predicate: Option<String>,
-    /// Rules allowing this type at either endpoint.
-    #[serde(
-        default,
-        deserialize_with = "kataan_core::wire::present_or_absent",
-        skip_serializing_if = "Option::is_none"
-    )]
-    #[schemars(with = "String")]
-    pub relationships_for: Option<String>,
 }
 
 /// `neighbors`: what one document is connected to.

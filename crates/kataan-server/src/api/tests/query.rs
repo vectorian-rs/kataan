@@ -9,7 +9,23 @@ async fn bad_filters_are_client_errors_not_successful_listings() {
     let app = test_app(&root);
     for url in [
         "/api/search?compcat=true",
-        "/api/search?compact=true",
+        "/api/search?compact=yes",
+        "/api/search?compact=",
+        "/api/search?compact=true&compact=false",
+        "/api/search?compact=true&limti=5",
+        "/api/search?compact=true&limit=0",
+        "/api/ontology?summry=true",
+        "/api/ontology?summary=1",
+        "/api/ontology?summary=true&summary=false",
+        "/api/ontology?predicate=",
+        "/api/ontology?predicate=unknown",
+        "/api/ontology?relationships_for=unknown",
+        "/api/ontology?predicate=derived_from&relationships_for=note",
+        "/api/ontology?summary=true&predicate=derived_from",
+        "/api/ontology?summary=true&relationships_for=note",
+        "/api/graph/subgraph?summry=true",
+        "/api/graph/subgraph?summary=yes",
+        "/api/graph/subgraph?summary=true&limit=5001",
         "/api/search?query=absent",
         "/api/search?limit=0",
         "/api/documents?ids=",
@@ -126,6 +142,21 @@ async fn an_oversized_subgraph_is_a_bad_request_not_a_huge_response() {
     let full: serde_json::Value = json_response(response).await;
     let total = full["nodes"].as_array().unwrap().len();
     assert!(total > 1, "fixture too small to exceed a limit");
+
+    let response = request(test_app(&root), "GET", "/api/graph/subgraph?summary=true").await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let counts: serde_json::Value = json_response(response).await;
+    assert_eq!(
+        counts,
+        serde_json::json!({"node_count":total,"link_count":0})
+    );
+    let response = request(
+        test_app(&root),
+        "GET",
+        &format!("/api/graph/subgraph?summary=true&limit={}", total - 1),
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
 
     // A caller-lowered ceiling is refused as a request error rather than
     // answered with a partial graph.

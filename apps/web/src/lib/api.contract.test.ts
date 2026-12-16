@@ -5,9 +5,9 @@
 //!
 //! This runs the real client against a real server over a real vault, so a
 //! shape that has drifted from its struct fails here, on the commit that
-//! caused it, rather than in someone's browser. It calls the exported functions
-//! rather than fetching URLs directly, so the URL each one builds is under test
-//! too.
+//! caused it, rather than in someone's browser. Exercise the exported client
+//! functions where available. For agent-only views, compare HTTP directly
+//! with the read-only MCP binary against the same vault.
 
 import { afterAll, beforeAll, expect, test } from 'bun:test';
 import { existsSync, mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
@@ -25,7 +25,7 @@ function binary(name: string) {
   }
   throw new Error(
     `${name} is not built. This test drives the real server, so build it first:\n` +
-      `  cargo build -p kataan-server -p kataan-cli`,
+      `  cargo build --workspace --bins`,
   );
 }
 
@@ -49,7 +49,9 @@ function freePort() {
   return port;
 }
 
+let temp: string;
 let vault: string;
+let base: string;
 let server: ReturnType<typeof Bun.spawn>;
 let api: typeof import('./api');
 
@@ -57,13 +59,19 @@ let api: typeof import('./api');
 // under build load. Allow setup plus the server's own bounded health wait.
 const startupTimeout = 20_000;
 beforeAll(async () => {
-  vault = mkdtempSync(join(tmpdir(), 'kataan-contract-'));
+  temp = mkdtempSync(join(tmpdir(), 'kataan-contract-'));
+  vault = join(temp, 'vault');
+  mkdirSync(vault);
   await run([binary('kataan-cli'), 'init', vault, '--name', 'Contract']);
 
-  // A document pair and a plain file, so the document and file endpoints have
-  // something of each to answer with.
+  // Two linked documents and a plain file exercise graph filters and file access.
   writeFileSync(join(vault, 'notes/sample.md'), '# Sample\n\nBody text.\n');
   writeFileSync(join(vault, 'notes/sample.toml'), 'type = "note"\nmarkdown = "sample.md"\n');
+  writeFileSync(join(vault, 'notes/source.md'), '# Source\n');
+  writeFileSync(
+    join(vault, 'notes/source.toml'),
+    'type = "note"\nmarkdown = "source.md"\n[edges]\nrelated_to = ["notes/sample"]\n',
+  );
   mkdirSync(join(vault, 'code'), { recursive: true });
   // A recognised language: `/api/file/highlight` refuses a file it has no
   // lexer for, so a `.txt` would test the error path rather than the shape.
@@ -71,9 +79,10 @@ beforeAll(async () => {
   await run([binary('kataan-cli'), 'rebuild-indexes', vault]);
 
   const port = freePort();
-  const base = `http://127.0.0.1:${port}`;
+  base = `http://127.0.0.1:${port}`;
   server = Bun.spawn({
     cmd: [binary('kataan-server'), '--vault', vault, '--bind', `127.0.0.1:${port}`],
+    env: { ...process.env, XDG_CACHE_HOME: join(temp, 'http') },
     stdout: 'pipe',
     stderr: 'pipe',
   });
@@ -94,9 +103,10 @@ beforeAll(async () => {
   api = await import('./api');
 }, startupTimeout + 10_000);
 
-afterAll(() => {
+afterAll(async () => {
   server?.kill();
-  if (vault) rmSync(vault, { recursive: true, force: true });
+  await server?.exited;
+  if (temp) rmSync(temp, { recursive: true, force: true });
 });
 
 // Every call below validates its response against the shape the app uses. A
@@ -188,6 +198,94 @@ test('search: reindex, status, query', async () => {
   const results = await api.searchVault({ q: 'sample', limit: 10 });
   expect(results.mode).toBe('keyword');
   expect(results.results.map((result) => result.id)).toContain('notes/sample');
+});
+
+type Comparison = { args: object; response: unknown };
+
+// One stdio session per test: each new process rebuilds the search cache.
+function expectMcp(name: string, checks: Comparison[]) {
+  const requests = checks.map(({ args }, id) =>
+    JSON.stringify({ jsonrpc: '2.0', id, method: 'tools/call', params: { name, arguments: args } }),
+  );
+  const child = Bun.spawnSync({
+    cmd: [binary('kataan-mcp'), '--vault', vault, '--read-only'],
+    env: { ...process.env, XDG_CACHE_HOME: join(temp, 'mcp') },
+    stdin: Buffer.from(requests.join('\n') + '\n'),
+    timeout: 5000,
+  });
+  if (!child.success) throw new Error(child.stderr.toString());
+  const replies = child.stdout.toString().trim().split('\n');
+  expect(replies).toHaveLength(checks.length);
+  for (const [index, reply] of replies.entries()) {
+    const { id, result } = JSON.parse(reply);
+    expect(id).toBe(index);
+    expect(result.isError).toBe(false);
+    expect(JSON.parse(result.content[0].text)).toEqual(checks[index].response);
+  }
+}
+
+async function http(route: string, args: object = {}) {
+  const query = new URLSearchParams();
+  for (const [key, value] of Object.entries(args)) query.set(key, String(value));
+  const response = await fetch(`${base}/api/${route}?${query}`);
+  expect(response.status).toBe(200);
+  return response.json();
+}
+
+test('HTTP search defaults to aggregates; MCP defaults to the same page without them', async () => {
+  await api.reindexSearch();
+  const checks: Comparison[] = [];
+  for (const args of [
+    { q: 'sample', limit: 1 },
+    { type: 'note', limit: 1, offset: 1 },
+    { q: 'absent' },
+  ]) {
+    const full = await http('search', args);
+    checks.push({ args: { ...args, compact: false }, response: full });
+    expect(await http('search', { ...args, compact: false })).toEqual(full);
+    const { facets, ...hits } = full;
+    expect(Array.isArray(facets)).toBe(true);
+    const page = await http('search', { ...args, compact: true });
+    api.searchPage(page, 'compact search');
+    expect(page).toEqual(hits);
+    expect(page.results.length).toBe(args.q === 'absent' ? 0 : 1);
+    checks.push({ args, response: page });
+  }
+  expectMcp('search', checks);
+});
+
+test('HTTP and MCP agree on the whole ontology, vocabulary and individual rules', async () => {
+  const checks: Comparison[] = [];
+  for (const [args, validate] of [
+    [{}, api.ontologyResponse],
+    [{ summary: true }, api.ontologySummary],
+    [{ predicate: 'derived_from' }, api.ontologyEdge],
+    [{ relationships_for: 'project' }, api.relationshipRules],
+  ] as const) {
+    const response = await http('ontology', args);
+    validate(response, 'ontology');
+    checks.push({ args, response });
+  }
+  expectMcp('ontology', checks);
+});
+
+test('HTTP and MCP count the same filtered nodes and authored links', async () => {
+  const checks: Comparison[] = [];
+  for (const [args, links] of [
+    [{}, 1],
+    [{ types: ['note', 'project'], predicates: ['related_to'] }, 1],
+    [{ predicates: ['derived_from'] }, 0],
+    [{ types: ['project'] }, 0],
+  ] as const) {
+    const graph = await http('graph/subgraph', args);
+    checks.push({ args, response: graph });
+    const counts = await http('graph/subgraph', { ...args, summary: true });
+    api.graphSummary(counts, 'graph summary');
+    expect(counts.link_count).toBe(links);
+    expect(counts).toEqual({ node_count: graph.nodes.length, link_count: graph.links.length });
+    checks.push({ args: { ...args, summary: true }, response: counts });
+  }
+  expectMcp('subgraph', checks);
 });
 
 test('a write, and the read that follows it', async () => {

@@ -35,6 +35,22 @@ pub struct SearchQuery {
     pub limit: Option<usize>,
     /// Number of matches to skip.
     pub offset: Option<usize>,
+    /// Set false to include aggregate facet counts. Hits always keep their facets.
+    #[serde(default, deserialize_with = "kataan_core::wire::present_or_absent")]
+    #[schemars(with = "bool", default = "mcp_compact_default")]
+    pub compact: Option<bool>,
+}
+
+// The generated input schema is advertised by MCP. HTTP defaults to full pages.
+pub fn mcp_compact_default() -> bool {
+    true
+}
+
+#[derive(Serialize)]
+#[serde(untagged)]
+pub enum SearchView {
+    Full(SearchResponse),
+    Compact(SearchPage),
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
@@ -46,7 +62,7 @@ pub struct SearchResponse {
 }
 
 /// A lookup page without aggregate counts. Per-hit facets are still present.
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, JsonSchema)]
 pub struct SearchPage {
     pub query: String,
     pub mode: SearchMode,
@@ -337,6 +353,21 @@ impl SearchIndex {
         Ok(true)
     }
 
+    pub fn search_view(
+        &self,
+        query: &SearchQuery,
+        default_compact: bool,
+        registry: Option<&kataan_core::types::TypeRegistry>,
+    ) -> Result<SearchView> {
+        if query.compact.unwrap_or(default_compact) {
+            self.search_inner(query, false, registry)
+                .map(|(page, _)| SearchView::Compact(page))
+        } else {
+            self.search_with_types(query, registry)
+                .map(SearchView::Full)
+        }
+    }
+
     pub fn search(&self, query: &SearchQuery) -> Result<SearchResponse> {
         self.search_with_types(query, None)
     }
@@ -356,16 +387,7 @@ impl SearchIndex {
     }
 
     pub fn search_compact(&self, query: &SearchQuery) -> Result<SearchPage> {
-        self.search_compact_with_types(query, None)
-    }
-
-    pub fn search_compact_with_types(
-        &self,
-        query: &SearchQuery,
-        registry: Option<&kataan_core::types::TypeRegistry>,
-    ) -> Result<SearchPage> {
-        self.search_inner(query, false, registry)
-            .map(|(page, _)| page)
+        self.search_inner(query, false, None).map(|(page, _)| page)
     }
 
     fn search_inner(

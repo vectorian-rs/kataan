@@ -14,7 +14,7 @@ pub fn list() -> Value {
         tool(
             "search",
             "Find candidates by name or phrase. All terms must match. Start with limit 5, then fetch ids with documents. Set compact false for aggregate facets.",
-            schema_for::<super::args::SearchArgs>(),
+            schema_for::<kataan_search::SearchQuery>(),
         ),
         tool(
             "get_document",
@@ -53,7 +53,7 @@ pub fn list() -> Value {
         tool(
             "ontology",
             "Allowed rules, not recorded edges. Choose summary, predicate or relationships_for. Omit all for the full model.",
-            schema_for::<super::args::OntologyArgs>(),
+            schema_for::<kataan_core::views::OntologyQuery>(),
         ),
         tool("vault_info", "Return the vault configuration (index).", schema_for::<super::args::NoArgs>()),
         tool(
