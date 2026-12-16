@@ -1,0 +1,8 @@
+type = "note"
+markdown = "release-window.md"
+aliases = ["Release window"]
+labels = ["decision"]
+markdown_checksum = "blake3:bf10ac0eaca399e16977bb4323ea9c2d92992a7702457ca7129e528294b08edb"
+
+[edges]
+derived_from = ["raw/pilot"]

@@ -4,7 +4,7 @@ folder = "type"
 icon = "circle"
 
 markdown = "type-definition.md"
-markdown_checksum = "blake3:todo"
+markdown_checksum = "blake3:7758081fc87e55f0df48a60d0fd4054ce14075c0e90815028b6913c9dd9f18a3"
 
 created_by = "system"
 last_updated_by = "system"

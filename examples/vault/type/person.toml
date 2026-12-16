@@ -4,7 +4,7 @@ folder = "people"
 icon = "circle"
 
 markdown = "person.md"
-markdown_checksum = "blake3:todo"
+markdown_checksum = "blake3:f21add47a5e92cc898971553fd2262c91ec4237c3884ee54cb1670bd4846474c"
 
 created_by = "system"
 last_updated_by = "system"

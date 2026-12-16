@@ -4,7 +4,7 @@ folder = "projects"
 icon = "circle"
 
 markdown = "project.md"
-markdown_checksum = "blake3:todo"
+markdown_checksum = "blake3:44db474f85cf1b981c1205d08dcbc5a8164f3fce0b42d611904a9a77799cc4d0"
 
 created_by = "system"
 last_updated_by = "system"

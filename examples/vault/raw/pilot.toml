@@ -1,0 +1,4 @@
+type = "raw"
+markdown = "pilot.md"
+aliases = ["Pilot observations", "staffing trial"]
+markdown_checksum = "blake3:0268cf5b1e0f31fcfa57bcecf1b96c87086c303cb94853596086121694f9271d"

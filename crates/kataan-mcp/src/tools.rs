@@ -290,6 +290,8 @@ mod tests {
         serde_json::from_str(&call(vault, name, &args).unwrap()).unwrap()
     }
 
+    mod onboarding;
+
     #[test]
     fn a_wrong_typed_argument_is_refused_rather_than_defaulted() {
         // The failure this replaced: every tool picked its arguments out of a

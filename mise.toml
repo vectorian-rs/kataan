@@ -9,13 +9,9 @@ config_roots = [
 bun = "1.4.5"
 rust = { version = "1.99.1", components = "rustfmt,clippy" }
 
-[env]
-KATAAN_WEB_PORT = "3003"
-KATAAN_API_PROXY_TARGET = "http://127.0.0.1:3001"
-
 [tasks.install]
 description = "Install JavaScript dependencies with Bun"
-run = "bun install"
+run = "bun install --frozen-lockfile"
 
 [tasks.dev-web]
 description = "Run the Astro web app with hot reload"
@@ -23,27 +19,30 @@ run = "bun --filter @kataan/web dev"
 
 [tasks.dev-web-install]
 description = "Install dependencies and run the Astro web app with hot reload"
-run = [
-  "bun install",
-  "bun --filter @kataan/web dev",
-]
+depends = ["install"]
+run = "bun --filter @kataan/web dev"
 
 [tasks.clear-web]
 description = "Stop processes using the default Astro dev port"
-run = "lsof -ti :${KATAAN_WEB_PORT:-3000} | xargs -r kill"
+run = "lsof -ti :${KATAAN_WEB_PORT:-3003} | xargs -r kill"
 
 [tasks.build-web]
 description = "Install dependencies and build the Astro web app"
-run = [
-  "bun install",
-  "bun --filter @kataan/web build",
-]
+depends = ["install"]
+run = "bun --filter @kataan/web build"
 
 [tasks.check-web]
 description = "Install dependencies and run Astro type checks"
+depends = ["install"]
+run = "bun --filter @kataan/web check"
+
+[tasks.check-docs]
+description = "Check active documentation links, dev overrides, CLI and MCP quickstarts"
+depends = ["install"]
 run = [
-  "bun install",
-  "bun --filter @kataan/web check",
+  "bun scripts/check-docs.mjs",
+  "cargo test --locked -p kataan-cli --test cli",
+  "cargo test --locked -p kataan-mcp --bin kataan-mcp onboarding",
 ]
 
 [tasks.test]
@@ -51,25 +50,22 @@ description = "Build the web UI, then run all Rust tests"
 # The default `embed-ui` feature makes rust-embed require apps/web/dist at
 # compile time, and dist is gitignored, so without this every Rust command
 # fails with a `#[derive(RustEmbed)] folder does not exist` error.
+depends = ["build-web"]
 run = [
-  "bun install",
-  "bun --filter @kataan/web build",
   "cargo test --locked",
 ]
 
 [tasks.build-release]
 description = "Build the web UI, then all Rust binaries in release mode"
+depends = ["build-web"]
 run = [
-  "bun install",
-  "bun --filter @kataan/web build",
   "cargo build --locked --workspace --release --bins",
 ]
 
 [tasks.build-app]
 description = "Build the web UI and the single kataan-server binary"
+depends = ["build-web"]
 run = [
-  "bun install",
-  "bun --filter @kataan/web build",
   "cargo build --locked -p kataan-server --release",
 ]
 
@@ -91,9 +87,8 @@ description = "Build the UI and install all three binaries into ~/.cargo/bin"
 # Install rather than copy: `cargo install` renames into place, while writing
 # over a Mach-O binary that already exists invalidates its code signature and
 # macOS kills the result with SIGKILL and no output.
+depends = ["build-web"]
 run = [
-  "bun install",
-  "bun --filter @kataan/web build",
   "cargo install --locked --path crates/kataan-server --force",
   "cargo install --locked --path crates/kataan-cli --force",
   "cargo install --locked --path crates/kataan-mcp --force",
@@ -106,9 +101,8 @@ description = "Prove the release binary actually carries the web UI"
 # missing `dist` still *compiles* clean in release — it just 404s every page —
 # which is why this asserts the binary serves the shell rather than only that it
 # builds. The integration test boots the real binary and checks for `<html>`.
+depends = ["build-web"]
 run = [
-  "bun install",
-  "bun --filter @kataan/web build",
   "cargo test --locked -p kataan-server --release --test server",
 ]
 
@@ -126,10 +120,11 @@ exit "$status"
 
 [tasks.check]
 description = "Run Rust format/tests/clippy and web format/type checks + build"
+depends = ["build-web"]
 run = [
-  "bun install",
-  "bun --filter @kataan/web build",
   "cargo fmt --check",
+  # The workspace tests below already include the CLI and MCP examples.
+  "bun scripts/check-docs.mjs",
   "cargo test --locked",
   "cargo clippy --locked --all-targets -- -D warnings",
   # The API-only build has its own `#[cfg]` paths (the `/` explainer, the
@@ -148,9 +143,8 @@ description = "Run Kataan with embedded UI. Usage: mise run server -- --vault /p
 # The default `embed-ui` feature makes rust-embed require apps/web/dist at
 # compile time, and dist is gitignored — without this a fresh clone fails with
 # a derive error rather than anything actionable.
+depends = ["build-web"]
 run = [
-  "bun install",
-  "bun --filter @kataan/web build",
   "cargo run -p kataan-server --",
 ]
 

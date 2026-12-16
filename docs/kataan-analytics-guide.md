@@ -18,9 +18,9 @@ inside the vault repo, HTTP if you have a server, MCP if you are an LLM agent.
 | Every document of a type | `documents(type)` |
 | A batch of known ids | `documents(ids)` |
 | One document's relationships | `neighbors(id)` |
-| The whole graph, once | `subgraph()` / `kataan graph export` |
+| The whole graph, once | `subgraph()` / `kataan-cli graph export` |
 | An id from a filesystem path | `resolve_path(path)` |
-| The vault's own model | `ontology()` / `kataan ontology` |
+| The vault's own model | `ontology()` / `kataan-cli ontology` |
 | Full-text ranked hits | `search(q)` |
 
 Before these existed, rebuilding a graph artifact cost one round trip per
@@ -116,12 +116,12 @@ documents(linked_to: "organizations/bull", predicate: "works_at", direction: "in
 }
 ```
 
-**This is the only way to read incoming edges.** `get_document` returns the raw
+`neighbors` groups incoming edges; `documents(linked_to: …)` filters by them. `get_document` returns the raw
 `edges` table, which is outgoing-only. `works_at` is declared on each *person*,
 so "who works at this organization" is structurally unanswerable from the
 organization's own document — the inverse exists only in the graph. Incoming
 edges are keyed by the ontology's declared inverse predicate (`works_at`
-outgoing appears as whatever `inverse` names).
+outgoing appears as whatever `inverse` names, or `works_at` if none is set).
 
 Nodes come back **hydrated** with type, title, status, and labels, so you can
 aggregate without a second fetch per neighbour.
@@ -142,7 +142,7 @@ Guarantees worth relying on:
 - **Internally consistent under filters.** A link is kept only when both
   endpoints survive the `types` filter, so no link ever dangles at a node that
   is not in `nodes`.
-- **Deterministic.** Byte-identical across runs, so `kataan graph export` output
+- **Deterministic.** Byte-identical across runs, so `kataan-cli graph export` output
   diffs cleanly and can be committed as a build artifact.
 
 ### Two things the edge model will not do for you
@@ -228,7 +228,7 @@ rejected, so you never have to decide how to bucket a value whose month is
 unknown. A year on its own is not a date; it appears as a number in its own
 field.
 
-Values are validated on write and by `kataan validate`: bare Unix epochs,
+Values are validated on write and by `kataan-cli validate`: bare Unix epochs,
 zoneless datetimes, and impossible dates like `2026-02-30` are rejected.
 
 Dates are always **quoted strings**, never TOML's native date type. An unquoted
@@ -293,9 +293,7 @@ A vault can constrain them with `[nodes.*]` schemas in `ontology.toml`, which
 gives you a machine-readable description of what a type carries — useful for
 deciding what is safe to aggregate.
 
-The accurate rule about nesting: kataan validates a **table it has a type for**,
-which today means `interval`. So this is checked, including that `to` is not
-before `from`:
+An `interval` checks that `to` is not before `from`:
 
 ```toml
 [nodes.employment.fields]
@@ -386,7 +384,7 @@ an edge worth removing is often one the ontology now forbids.
 For a pipeline that needs a stable snapshot, run inside the vault repo:
 
 ```sh
-kataan graph export <vault> --type person,organization \
+kataan-cli graph export <vault> --type person,organization \
     --predicate works_at,owns,invested_in > graph.json
 ```
 
