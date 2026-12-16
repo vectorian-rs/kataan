@@ -162,6 +162,8 @@ fn unrelated_writes_do_not_certify_an_old_index() {
     fs::write(path, "not a database").unwrap();
     s.refuse("search_status", json!({}));
     assert_eq!(fs::read(path).unwrap(), b"not a database");
+    s.call("search_reindex", json!({}));
+    assert_eq!(status(&mut s)["state"], "indexed");
 }
 
 #[test]

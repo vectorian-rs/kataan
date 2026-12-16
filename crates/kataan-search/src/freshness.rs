@@ -33,15 +33,10 @@ impl crate::SearchIndex {
         root: &std::path::Path,
         freshness: &Freshness,
     ) -> anyhow::Result<SearchStatus> {
-        if !self.path.try_exists()? {
+        let Some(mut connection) = self.observer()? else {
             freshness.changed();
             return Ok(freshness.status(self.missing_status()));
-        }
-        // Unlike opening for search, observing status must not replace a corrupt cache.
-        let mut connection = rusqlite::Connection::open_with_flags(
-            &self.path,
-            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
-        )?;
+        };
         let transaction = connection.transaction()?;
         let index = self.status_from(&transaction)?;
         if index.last_indexed_at.is_none()

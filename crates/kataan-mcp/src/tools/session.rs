@@ -47,7 +47,7 @@ impl<'a> Session<'a> {
     ) -> Result<kataan_search::ReindexResponse> {
         let result = (|| {
             let loaded = loaded?;
-            SearchIndex::open_default(self.root)?.reindex_loaded(&loaded)
+            SearchIndex::at_default_path(self.root).reindex_loaded(&loaded)
         })();
         self.freshness.rebuilt(result.is_ok());
         result
