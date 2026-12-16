@@ -13,20 +13,8 @@ pub fn list() -> Value {
     json!([
         tool(
             "search",
-            "Full-text keyword search across the vault. All filters are optional.",
-            json!({
-                "type": "object",
-                "properties": {
-                    "q": { "type": "string", "description": "Query text (BM25 keyword match)." },
-                    "kind": { "type": "string", "description": "Restrict to a document kind." },
-                    "type": { "type": "string", "description": "Restrict to a document type." },
-                    "status": { "type": "string", "description": "Restrict to a status." },
-                    "facet": { "type": "string", "description": "Restrict to a facet." },
-                    "path_prefix": { "type": "string", "description": "Restrict to ids under this folder prefix." },
-                    "limit": { "type": "integer", "minimum": 1, "maximum": 100, "description": "Results per page, default 20. Values above 100 are clamped to 100. `facets` always count the whole match set, not this page, so they do not change as you page." },
-                    "offset": { "type": "integer", "minimum": 0 }
-                }
-            }),
+            "Find candidates by name, alias or a few distinctive words. All terms must match. Start with limit 5 and compact true, then fetch the relevant ids. Use documents for known ids, relationships or structured lists.",
+            schema_for::<super::args::SearchArgs>(),
         ),
         tool(
             "get_document",
@@ -44,8 +32,8 @@ pub fn list() -> Value {
         ),
         tool(
             "list_folders",
-            "List the vault's type-to-folder mapping.",
-            object(&[], &[]),
+            "List root type-to-folder mappings, not all allowed locations. Types may also have patterns and local folder claims.",
+            schema_for::<super::args::NoArgs>(),
         ),
         tool(
             "get_folder",
@@ -64,10 +52,10 @@ pub fn list() -> Value {
         ),
         tool(
             "ontology",
-            "The vault's whole model in one call: every document type with the fields it declares and how many documents it has, every edge predicate with its permitted endpoint types, and `links` — the type-level graph of what may connect to what. Read this once before writing, rather than discovering the rules by being rejected.",
-            object(&[], &[]),
+            "Discover types, folder patterns, counts, fields and allowed relationships (not actual edges). Use for unfamiliar predicates; schema is smaller for one type. Folder-local type_folders claims are not listed. No need before routine reads.",
+            schema_for::<super::args::NoArgs>(),
         ),
-        tool("vault_info", "Return the vault configuration (index).", object(&[], &[])),
+        tool("vault_info", "Return the vault configuration (index).", schema_for::<super::args::NoArgs>()),
         tool(
             "neighbors",
             "What a document is connected to, grouped by predicate and hydrated with each neighbor's type/title/status. Incoming edges use the ontology's inverse predicate, so this answers questions `get_document` cannot, e.g. \"who works at this organization\". Prefer this over `subgraph` for a single document.",
@@ -108,18 +96,6 @@ pub fn list() -> Value {
 
 fn tool(name: &str, description: &str, input_schema: Value) -> Value {
     json!({ "name": name, "description": description, "inputSchema": input_schema })
-}
-
-/// Build an object schema from `(name, json-type, description)` fields.
-fn object(fields: &[(&str, &str, &str)], required: &[&str]) -> Value {
-    let mut properties = serde_json::Map::new();
-    for (name, ty, description) in fields {
-        properties.insert(
-            (*name).to_owned(),
-            json!({ "type": ty, "description": description }),
-        );
-    }
-    json!({ "type": "object", "properties": properties, "required": required })
 }
 
 /// A tool's `inputSchema`, taken from the type the tool deserializes.

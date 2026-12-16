@@ -16,6 +16,20 @@ use serde::{
     Deserialize, Deserializer, Serialize,
 };
 
+/// Documents and search accept the same literal path spelling.
+pub fn path_prefix(value: &str) -> &str {
+    value.trim_end_matches('/')
+}
+
+/// Omission selects the tool's default, but zero is never a page size.
+pub fn positive_limit<'de, D: Deserializer<'de>>(d: D) -> Result<Option<usize>, D::Error> {
+    let value = Option::<usize>::deserialize(d)?;
+    if value == Some(0) {
+        return Err(serde::de::Error::custom("limit must be positive"));
+    }
+    Ok(value)
+}
+
 /// A list of strings written either as one comma-separated value or as an
 /// array.
 ///

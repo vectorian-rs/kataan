@@ -210,6 +210,19 @@ Because the mutation tools rebuild indexes and reindex search themselves, you do
 **not** need to call `rebuild-indexes`/`validate` after an MCP write — that is
 only needed after editing files directly on disk.
 
+### Looking up candidates
+
+Use `search({"q":"pilot","limit":5,"compact":true})` when selecting sources
+through MCP. This skips aggregate count queries and omits only top-level
+`facets`. Hit order, snippets, individual facets, filters and paging are
+unchanged. Omit `compact` or set it to `false` for counts across all matching
+items. HTTP search always includes counts; it does not accept `compact`.
+
+For both `documents` and `search`, use positive page sizes and literal,
+case-sensitive path prefixes. A trailing slash is optional. Unknown keys are
+errors. Omit `ids` for a listing; an explicit empty list is invalid. Supply
+`linked_to` when filtering by predicate or direction.
+
 ## Vault structure
 
 A new vault contains:

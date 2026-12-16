@@ -26,6 +26,7 @@ pub struct AppState {
     // on first use), so `/search` and `/search/reindex` don't re-resolve and
     // re-open it per request.
     pub search: Arc<SearchIndex>,
+    pub freshness: Arc<crate::freshness::Freshness>,
     pub watch: SharedWatchStatus,
     /// Serializes everything that writes vault files or publishes a snapshot:
     /// one at a time.
@@ -64,6 +65,7 @@ impl AppState {
             vault: Arc::new(RwLock::new(Arc::new(loaded))),
             ignore: Arc::new(RwLock::new(ignore)),
             search: Arc::new(search),
+            freshness: Arc::default(),
             watch: Arc::new(RwLock::new(WatchStatus::default())),
             writes: Arc::new(std::sync::Mutex::new(())),
         })
