@@ -4,6 +4,9 @@
   "workspaces": [
     "apps/*"
   ],
+  "overrides": {
+    "css-what": "8.1.0"
+  },
   "scripts": {
     "dev:web": "bun --filter @kataan/web dev",
     "build:web": "bun --filter @kataan/web build",

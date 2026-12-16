@@ -53,7 +53,7 @@ pub(crate) fn is_recoverable_preparation_error(error: &anyhow::Error) -> bool {
     match error.downcast_ref::<Error>() {
         Some(Error::SqliteFailure(code, _)) | Some(Error::SqlInputError { error: code, .. }) => {
             matches!(
-                code.extended_code,
+                code.extended_code.get(),
                 ffi::SQLITE_ERROR | ffi::SQLITE_SCHEMA | ffi::SQLITE_CONSTRAINT_TRIGGER
             )
         }
