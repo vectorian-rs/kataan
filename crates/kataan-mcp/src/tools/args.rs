@@ -18,12 +18,16 @@ use serde::Deserialize;
 
 use kataan_core::{id::CanonicalId, mutate::DocumentEdit, query::Direction};
 
+fn compact_by_default() -> bool {
+    true
+}
+
 /// Presentation is MCP-specific; filters and paging use the same query as HTTP.
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub(super) struct SearchArgs {
-    /// Omit aggregate counts for lookup. Each result still has its own facets.
-    #[serde(default)]
+    /// Set false to include aggregate facet counts. Hits always keep their facets.
+    #[serde(default = "compact_by_default")]
     pub compact: bool,
     #[serde(flatten)]
     pub query: kataan_search::SearchQuery,
