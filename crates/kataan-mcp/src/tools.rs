@@ -65,9 +65,8 @@ fn refresh_search_for(vault: &Path, changed: &kataan_core::id::CanonicalId) -> R
 }
 
 /// Rebuild the FTS index from the current vault state.
-pub fn reindex_search(vault: &Path) -> Result<()> {
-    let loaded = LoadedVault::load(vault)?;
-    SearchIndex::open_default(vault)?.reindex_loaded(&loaded)?;
+pub fn reindex_search(loaded: &LoadedVault) -> Result<()> {
+    SearchIndex::open_default(&loaded.root)?.reindex_loaded(loaded)?;
     Ok(())
 }
 
@@ -118,6 +117,7 @@ fn get_document(vault: &Path, args: &Value) -> Result<String> {
     let document = Vault::open(vault)?.load_document(&id)?;
     to_pretty(&json!({
         "id": document.id.as_str(),
+        "revision": document.revision,
         "metadata": document.metadata,
         "markdown": document.markdown,
         "ancestors": document.ancestors,
@@ -227,7 +227,7 @@ fn subgraph(vault: &Path, args: &Value) -> Result<String> {
 }
 
 fn create_document(vault: &Path, args: &Value) -> Result<String> {
-    let mut request = parse_args::<CreateArgs>("create_document", args)?.document;
+    let mut request = parse_args::<mutate::NewDocument>("create_document", args)?;
     // Writes over MCP are always attributed to the agent actor, whatever the
     // caller said.
     request.actor = None;
@@ -763,6 +763,8 @@ mod tests {
         let dir = temp_vault();
         assert!(call(dir.path(), "no_such_tool", &json!({})).is_err());
     }
+
+    mod preconditions;
 
     #[test]
     fn get_document_on_missing_id_errors() {

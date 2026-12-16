@@ -80,6 +80,7 @@ export const documentResponse = object({
   id: string,
   markdown: string,
   metadata: documentMetadata,
+  revision: string,
   type_folder: string,
 });
 export type DocumentResponse = Infer<typeof documentResponse>;
@@ -109,6 +110,14 @@ export const foldersResponse = object({
   folders: array(folderSummary),
 });
 export type FoldersResponse = Infer<typeof foldersResponse>;
+
+export const healthResponse = object({
+  last_validation_ok: optional(boolean),
+  loaded: boolean,
+  ok: boolean,
+  read_only: boolean,
+});
+export type HealthResponse = Infer<typeof healthResponse>;
 
 export const highlightResponse = object({
   extension: optional(string),

@@ -34,10 +34,13 @@ async fn signed_dates_in_bounds_and_writes_are_bad_requests() {
             ("POST", "/api/documents"),
             ("PATCH", "/api/documents/notes/dated"),
         ] {
-            let response = json_request(
-                app.clone(), method, uri,
-                serde_json::json!({"type": "note", "title": "Invalid", "body": "invalid", "occurred_at": date}),
-            ).await;
+            // Exercise the date validator, not rejection of create-only PATCH keys.
+            let payload = if method == "POST" {
+                serde_json::json!({"type":"note", "title":"Invalid", "body":"invalid", "occurred_at":date})
+            } else {
+                serde_json::json!({"body":"invalid", "occurred_at":date})
+            };
+            let response = json_request(app.clone(), method, uri, payload).await;
             assert_eq!(
                 response.status(),
                 StatusCode::BAD_REQUEST,

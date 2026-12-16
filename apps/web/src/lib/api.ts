@@ -17,6 +17,7 @@ import {
   documentResponse,
   fileResponse,
   foldersResponse,
+  healthResponse,
   highlightResponse,
   okResponse,
   ontologyResponse,
@@ -44,6 +45,10 @@ export type SearchQuery = {
   limit?: number;
   offset?: number;
 };
+
+export async function getHealth() {
+  return getJson('/api/health', healthResponse);
+}
 
 export async function getVault() {
   return getJson('/api/vault', vaultIndex);
@@ -85,12 +90,6 @@ export async function getDocument(id: string, theme?: string) {
   return getJson(`/api/documents/${idPath(id)}${query}`, documentResponse);
 }
 
-/// Save a document's Markdown body.
-///
-/// `expectedUpdatedAt` is the `updated_at` the editor loaded. The server
-/// refuses with 409 if the document changed since, so a save cannot silently
-/// discard an edit made in a text editor or by an agent while this tab sat
-/// open.
 /// Everything one Save writes. Omitted keys are left alone; a `null` inside
 /// `fields` removes that key.
 export type DocumentEdit = {
@@ -102,11 +101,20 @@ export type DocumentEdit = {
   fields?: Record<string, unknown>;
 };
 
-export async function updateDocument(id: string, edit: DocumentEdit, expectedUpdatedAt?: string) {
+export async function updateDocument(
+  id: string,
+  edit: DocumentEdit,
+  expectedUpdatedAt: string,
+  expectedRevision: string,
+) {
   const response = await fetch(`${API_BASE}/api/documents/${idPath(id)}`, {
     method: 'PATCH',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ ...edit, expected_updated_at: expectedUpdatedAt }),
+    body: JSON.stringify({
+      ...edit,
+      expected_updated_at: expectedUpdatedAt,
+      expected_revision: expectedRevision,
+    }),
   });
   if (response.status === 409) {
     throw new Error(

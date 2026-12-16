@@ -9,7 +9,7 @@ use std::{
     path::PathBuf,
 };
 
-use anyhow::Result;
+use anyhow::{Context, Result};
 use argh::FromArgs;
 use serde_json::{json, Value};
 use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt, EnvFilter};
@@ -32,17 +32,27 @@ struct Cli {
     /// path to the vault to serve
     #[argh(option)]
     vault: PathBuf,
+    /// expose only read tools (search still uses a cache)
+    #[argh(switch)]
+    read_only: bool,
 }
 
 fn main() -> Result<()> {
     init_tracing();
     let cli: Cli = argh::from_env();
 
-    // Build the search index up front so `search` works from the first call.
-    if let Err(error) = tools::reindex_search(&cli.vault) {
+    // A cache failure is recoverable; an unloadable vault is not. Do not
+    // serve an old cache for a missing or misconfigured vault.
+    let loaded =
+        kataan_core::vault::LoadedVault::load(&cli.vault).context("failed to load vault")?;
+    if cli.read_only {
+        kataan_search::check_read_only_cache(&cli.vault)?;
+    }
+    if let Err(error) = tools::reindex_search(&loaded) {
         tracing::warn!(error = %error, "initial search reindex failed; search may be empty");
     }
-    tracing::info!(vault = %cli.vault.display(), "kataan-mcp ready");
+    drop(loaded);
+    tracing::info!(vault = %cli.vault.display(), read_only = cli.read_only, "kataan-mcp ready");
 
     let stdin = io::stdin();
     let mut stdout = io::stdout();
@@ -63,7 +73,7 @@ fn main() -> Result<()> {
             continue;
         }
         let response = match serde_json::from_str::<Value>(&line) {
-            Ok(message) => handle_message(&cli.vault, &message),
+            Ok(message) => dispatch(&cli.vault, cli.read_only, &message),
             Err(error) => Some(error_response(
                 Value::Null,
                 -32700,
@@ -79,9 +89,27 @@ fn main() -> Result<()> {
     Ok(())
 }
 
-/// Dispatch one JSON-RPC message. Returns `None` for notifications (no `id`),
-/// which get no reply.
-fn handle_message(vault: &std::path::Path, message: &Value) -> Option<Value> {
+// New tools must opt into read-only sessions. Hiding them from discovery
+// alone would still let a client invoke them directly.
+fn read_tool(name: &str) -> bool {
+    matches!(
+        name,
+        "search"
+            | "get_document"
+            | "documents"
+            | "list_folders"
+            | "get_folder"
+            | "resolve_path"
+            | "schema"
+            | "ontology"
+            | "vault_info"
+            | "neighbors"
+            | "subgraph"
+    )
+}
+
+/// A notification has no id and gets no reply.
+fn dispatch(vault: &std::path::Path, read_only: bool, message: &Value) -> Option<Value> {
     // Batching was removed in the revision we default to, but older clients may
     // still send an array. Answering keeps them from hanging on a reply that
     // would otherwise never come.
@@ -122,13 +150,28 @@ fn handle_message(vault: &std::path::Path, message: &Value) -> Option<Value> {
             ))
         }
         "ping" => Some(ok_response(id?, json!({}))),
-        "tools/list" => Some(ok_response(id?, json!({ "tools": tools::list() }))),
+        "tools/list" => {
+            let mut tools = tools::list();
+            if read_only {
+                tools
+                    .as_array_mut()
+                    .expect("tool catalogue")
+                    .retain(|t| t["name"].as_str().is_some_and(read_tool));
+            }
+            Some(ok_response(id?, json!({ "tools": tools })))
+        }
         "tools/call" => {
             let id = id?;
             let name = params
                 .get("name")
                 .and_then(Value::as_str)
                 .unwrap_or_default();
+            if read_only && !read_tool(name) {
+                return Some(ok_response(
+                    id,
+                    tool_content("tool unavailable: vault is read-only", true),
+                ));
+            }
             let arguments = params
                 .get("arguments")
                 .cloned()
@@ -184,6 +227,10 @@ mod tests {
     // tools/call that fails on tool lookup before any I/O).
     fn no_vault() -> &'static Path {
         Path::new("/nonexistent")
+    }
+
+    fn handle_message(vault: &Path, message: &Value) -> Option<Value> {
+        dispatch(vault, false, message)
     }
 
     fn request(id: i64, method: &str, params: Value) -> Value {

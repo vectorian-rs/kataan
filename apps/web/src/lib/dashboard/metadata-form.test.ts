@@ -11,7 +11,14 @@ function draw(values: Record<string, unknown>, schema?: TomlSchemaResponse) {
     'fixture.metadata',
   );
   renderMetadataForm(
-    { id: 'notes/a', type_folder: 'notes', markdown: 'body', html: '', metadata },
+    {
+      id: 'notes/a',
+      type_folder: 'notes',
+      revision: 'original',
+      markdown: 'body',
+      html: '',
+      metadata,
+    },
     schema,
   );
 }

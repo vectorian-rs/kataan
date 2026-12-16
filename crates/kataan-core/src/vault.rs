@@ -35,10 +35,24 @@ pub struct DocumentRecord {
     pub toml_checksum: String,
 }
 
+impl DocumentRecord {
+    /// Bind the bytes actually returned to the sidecar we parsed. The loaded
+    /// index can predate an external edit, so never use its cached body hash
+    /// for the on-demand read.
+    pub fn revision_for(&self, markdown: &str) -> String {
+        self.revision(&checksum::blake3_bytes(markdown.as_bytes()))
+    }
+
+    pub(crate) fn revision(&self, markdown_checksum: &str) -> String {
+        checksum::blake3_bytes(format!("{}:{markdown_checksum}", self.toml_checksum).as_bytes())
+    }
+}
+
 pub type LoadedDocument = DocumentRecord;
 
 #[derive(Debug, Clone)]
 pub struct DocumentContent {
+    pub revision: String,
     pub id: CanonicalId,
     pub metadata: DocumentMetadata,
     pub markdown: String,
@@ -267,6 +281,7 @@ impl Vault {
             })?;
 
         Ok(DocumentContent {
+            revision: record.revision_for(&markdown),
             id: record.id,
             metadata: record.metadata,
             markdown,
@@ -295,7 +310,7 @@ impl Vault {
         if !crate::walk::is_regular_file(&toml_path) {
             return Err(Error::NotFound(id.as_str().to_owned()));
         }
-        let metadata = read_metadata(&toml_path)?;
+        let (metadata, _) = read_metadata(&toml_path)?;
         // `markdown` is attacker-controllable TOML; it must be a plain filename
         // inside the document's own folder, never a path that escapes the vault
         // (e.g. "../../etc/passwd" or "/etc/passwd").
@@ -315,7 +330,7 @@ impl Vault {
     }
 
     fn load_entry(&self, entry: &VaultEntry) -> Result<DocumentRecord> {
-        let metadata = read_metadata(entry.toml_path())?;
+        let (metadata, toml_checksum) = read_metadata(entry.toml_path())?;
         let id = entry.id().clone();
         let ancestors = id
             .ancestors()
@@ -328,7 +343,6 @@ impl Vault {
         } else {
             None
         };
-        let toml_checksum = checksum::blake3_file(entry.toml_path())?;
 
         Ok(DocumentRecord {
             id,
@@ -344,15 +358,16 @@ impl Vault {
     }
 }
 
-fn read_metadata(path: &Path) -> Result<DocumentMetadata> {
+fn read_metadata(path: &Path) -> Result<(DocumentMetadata, String)> {
     let toml_text = std::fs::read_to_string(path).map_err(|source| Error::Io {
         path: path.to_path_buf(),
         source,
     })?;
-    toml::from_str(&toml_text).map_err(|source| Error::TomlParse {
+    let metadata = toml::from_str(&toml_text).map_err(|source| Error::TomlParse {
         path: path.to_path_buf(),
         source,
-    })
+    })?;
+    Ok((metadata, checksum::blake3_bytes(toml_text.as_bytes())))
 }
 
 /// True if `name` is a single plain filename component — no separators, no

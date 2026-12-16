@@ -161,7 +161,8 @@ fn process_change_inner(
     let report = kataan_core::validate::validate(state.vault_path.as_ref())?;
     let mut diagnostics = watch_diagnostics(&report);
 
-    let should_rebuild = !diagnostics.is_empty()
+    let should_rebuild = !state.read_only
+        && !diagnostics.is_empty()
         && diagnostics
             .iter()
             .all(|diagnostic| is_rebuild_repairable(&diagnostic.code));
@@ -331,6 +332,29 @@ fn timestamp(time: SystemTime) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn read_only_watcher_reports_drift_without_repairing_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("vault");
+        kataan_core::init::init_vault(&root, "Test").unwrap();
+        let mut state = AppState::new(root.clone()).unwrap();
+        state.read_only = true;
+        let sidecar = root.join("notes/index.toml");
+        let before = fs::read(&sidecar).unwrap();
+        fs::write(root.join("notes/new.md"), "external change").unwrap();
+        fs::write(
+            root.join("notes/new.toml"),
+            "type = \"note\"\nmarkdown = \"new.md\"\n",
+        )
+        .unwrap();
+        let mut fingerprint = VaultFingerprint::scan(&root, &state.ignore()).unwrap();
+        process_change_inner(&state, &mut fingerprint).unwrap();
+        assert_eq!(fs::read(sidecar).unwrap(), before);
+        let status = state.watch.read().unwrap();
+        assert!(status.last_rebuild_at.is_none());
+        assert!(!status.diagnostics.is_empty());
+    }
 
     #[test]
     fn rebuild_repairable_codes_are_limited_to_drift() {

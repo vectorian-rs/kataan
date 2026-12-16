@@ -160,6 +160,19 @@ kataan-mcp --vault <vault-path>
 cargo run -p kataan-mcp -- --vault <vault-path>
 ```
 
+**For discovery, append `--read-only` to either `kataan-mcp` or `kataan-server`.**
+MCP hides and refuses mutation tools. HTTP returns 403 for document and edge
+writes and folder rebuilds; the watcher reports drift without repairing it.
+Validation and search reindexing remain available. Keep the search cache
+(`XDG_CACHE_HOME`) in a trusted directory outside the vault. The location is
+checked at startup, not sandboxed. This restricts that process, not other
+clients, shell commands or direct edits.
+
+`GET /api/health` reports `read_only` separately from liveness and the last
+explicit validation result (`last_validation_ok`, null until checked). Run
+`POST /api/validate` for current diagnostics. Loadable vaults with errors
+remain repairable by default; validation does not toggle permissions.
+
 Tools:
 
 - Reads — `search`, `get_document`, `documents`, `list_folders`, `get_folder`,
@@ -167,13 +180,19 @@ Tools:
   (return JSON).
 - Writes — `create_document` (type, title, body, optional parent/aliases/labels/
   status/occurred_at/fields), `update_document` (id, optional body/status/
-  aliases/labels/occurred_at/fields/expected_updated_at), `add_edge` (source,
+  aliases/labels/occurred_at/fields/expected_updated_at/expected_revision), `add_edge` (source,
   predicate, target),
   `remove_edge` (same arguments), and `replace_edges_for_predicate` (source,
   predicate, and the complete target list — empty removes the predicate).
   Illegal requests (unknown type, id collision, ontology-forbidden edge, invalid
   status, malformed timestamp) are rejected rather than written. Writes are
   attributed to the `agent` actor.
+
+For edits, get a fresh `revision` from `get_document` or HTTP GET and pass it
+as `expected_revision` to `update_document` or PATCH. It covers both files,
+including comments and direct Markdown edits. On conflict (HTTP 409), read
+again and reconcile rather than retrying the same body. This is a precondition,
+not a file lock: another process can still write during the save itself.
 
 Two things worth knowing about `update_document`:
 

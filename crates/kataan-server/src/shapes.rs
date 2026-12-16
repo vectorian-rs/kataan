@@ -42,7 +42,7 @@ fn roots(generator: &mut SchemaGenerator) -> Vec<Schema> {
     }
 
     use crate::api::{
-        CanonicalFolderResponse, DocumentResponse, FileResponse, FoldersResponse,
+        CanonicalFolderResponse, DocumentResponse, FileResponse, FoldersResponse, HealthResponse,
         HighlightResponse, OkResponse, ValidateResponse,
     };
     use crate::freshness::SearchStatus;
@@ -67,6 +67,7 @@ fn roots(generator: &mut SchemaGenerator) -> Vec<Schema> {
         SearchResponse,
         SearchStatus,
         ReindexResponse,
+        HealthResponse,
         OkResponse,
     ]
 }

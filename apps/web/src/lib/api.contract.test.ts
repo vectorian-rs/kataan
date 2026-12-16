@@ -104,6 +104,12 @@ afterAll(() => {
 // assertion — the extra checks are there to prove the call reached real data
 // rather than an empty success.
 
+test('health reports vault access separately from liveness', async () => {
+  const health = await api.getHealth();
+  expect(health.loaded).toBe(true);
+  expect(health.read_only).toBe(false);
+});
+
 test('vault index', async () => {
   const index = await api.getVault();
   expect(index.name).toBe('Contract');
@@ -190,10 +196,12 @@ test('a write, and the read that follows it', async () => {
     'notes/sample',
     { body: '# Sample\n\nRewritten.\n', labels: ['contract'] },
     typeof before.metadata.updated_at === 'string' ? before.metadata.updated_at : '',
+    before.revision,
   );
   expect(written.ok).toBe(true);
 
   const after = await api.getDocument('notes/sample');
+  expect(after.revision).not.toBe(before.revision);
   expect(after.markdown).toContain('Rewritten.');
   expect(after.metadata.labels).toEqual(['contract']);
 });

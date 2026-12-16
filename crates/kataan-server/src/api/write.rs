@@ -21,6 +21,7 @@ use super::{blocking, core_error, read_loaded_vault, reject_cross_site, ApiError
 /// One edge, named by its three parts. Deserialized straight into the shape
 /// `mutate` takes, as MCP does with the same names.
 #[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct EdgeRequest {
     pub source: String,
     pub predicate: String,
@@ -28,6 +29,7 @@ pub struct EdgeRequest {
 }
 
 #[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct ReplaceEdgesRequest {
     pub source: String,
     pub predicate: String,

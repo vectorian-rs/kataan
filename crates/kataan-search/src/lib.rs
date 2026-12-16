@@ -448,6 +448,8 @@ impl SearchIndex {
     }
 }
 
+mod cache_location;
+pub use cache_location::check_read_only_cache;
 mod files;
 mod sql;
 
