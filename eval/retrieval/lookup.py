@@ -46,6 +46,8 @@ def fixture(vault):
     write("notes/gamma-trial", "note", "# Launch Plan", labels=["decision"])
     write("notes/delta-trial", "note", "No heading")
     write("notes/trial-folder/index", "note", "Folder", labels=["decision"])
+    for side in ("east", "west"):
+        write(f"notes/{side}", "note", side, aliases=["Shared Landmark"])
 
     with (vault / "kataan.toml").open("a") as f:
         f.write('\ncompany = "companies"\ncollection = "presentations"\n')
@@ -160,10 +162,18 @@ def names(http, mcp):
             assert (titles[id_], keywords[id_]) == pair, (id_, titles[id_], keywords[id_])
         labels = {r["id"] for r in query("search", q="decision", facet="decision")["results"]}
         assert labels >= expected.keys() - {"notes/delta-trial"}
+        # Titles are not identifiers. Neither path may collapse two equally named notes.
+        shared = [r["id"] for r in docs if r["title"] == "Shared Landmark"]
+        assert shared == ["notes/east", "notes/west"]
+        matches = query("search", q="Shared Landmark")["results"]
+        assert sorted((r["id"], r["title"]) for r in matches) == [
+            (id_, "Shared Landmark") for id_ in shared
+        ]
     for data in (http("graph/neighbors", id="raw/pilot"), mcp("neighbors", id="raw/pilot")):
-        assert {r["id"]: r["title"] for r in data["in"]["derived"]}[
-            "notes/beta-trial"
-        ] == "Beta Trial"
+        assert {r["id"]: r["title"] for r in data["in"]["derived"]} == {
+            "notes/beta-trial": "Beta Trial",
+            "projects/release-window": "Release window",
+        }
     assert any(c["name"] == "Trial Folder" for c in http("folders/notes")["folders"])
 
 
@@ -205,6 +215,16 @@ def subtypes(http, mcp, tools):
                 assert len(full[rows]) == int(offset < len(expected))
             assert set(seen) == expected, (args, seen)
             assert seen == [r["id"] for r in http(op, **args)[rows]]
+    # Known IDs keep request order. An existing row rejected by the type
+    # filter is not a missing document, even on a one-result page.
+    ids = [k, "notes/absent", "notes/beta-trial", p, d]
+    for include, expected in [(True, [k, p, d]), (False, [p])]:
+        for offset, id_ in enumerate(expected):
+            args = dict(type="presentation", include_subtypes=include, limit=1, offset=offset)
+            page = http("documents", ids=",".join(ids), **args)
+            assert page == mcp("documents", ids=ids, **args)
+            assert page["missing"] == ["notes/absent"] and page["total"] == len(expected)
+            assert [r["id"] for r in page["documents"]] == [id_]
     for op in ("documents", "search"):
         schema = next(t["inputSchema"] for t in tools if t["name"] == op)
         assert schema["properties"]["include_subtypes"]["type"] == "boolean"
@@ -226,6 +246,10 @@ def subtypes(http, mcp, tools):
                     raise AssertionError((op, bad))
 
 
+def snapshot(vault):
+    return {p: (p.stat().st_ino, p.read_bytes()) for p in vault.rglob("*") if p.is_file()}
+
+
 def run(tmp, args):
     vault = tmp / "vault"
     fixture(vault)
@@ -235,7 +259,7 @@ def run(tmp, args):
             http("search/reindex", "POST")
             for call in http, mcp:
                 assert call("search", q="beta")["results"][0]["title"] == "decision"
-    before = {p: p.read_bytes() for p in vault.rglob("*") if p.is_file()}
+    before = snapshot(vault)
     with running(vault, args.bin) as (http, mcp, tools):
         if args.previous:
             assert http("search/status")["state"] == "unverified"
@@ -246,7 +270,7 @@ def run(tmp, args):
     with running(vault, args.bin) as (http, mcp, tools):
         names(http, mcp)  # Warm HTTP database, rebuilt MCP database.
         subtypes(http, mcp, tools)
-    assert before == {p: p.read_bytes() for p in vault.rglob("*") if p.is_file()}
+    assert before == snapshot(vault)
     with running(vault, args.bin, read_only=False) as (http, mcp, _):
         mcp("update_document", id="notes/beta-trial", body="# Temporary Title")
         assert mcp("search", q="beta")["results"][0]["title"] == "Temporary Title"
