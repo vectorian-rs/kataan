@@ -20,7 +20,10 @@ use kataan_search::SearchIndex;
 
 mod args;
 mod catalogue;
+mod files;
 mod model;
+mod session;
+pub use session::Session;
 
 pub use catalogue::list;
 
@@ -47,8 +50,9 @@ fn parse_args<T: serde::de::DeserializeOwned>(tool: &str, args: &Value) -> Resul
 /// The write is already durable, so a failure here must not turn a success
 /// into an `isError` result — an agent that sees one retries and creates a
 /// duplicate document. The index is a derived cache; log and carry on.
-fn refresh_search_after_write(vault: &Path, changed: &kataan_core::id::CanonicalId) {
-    if let Err(error) = refresh_search_for(vault, changed) {
+fn refresh_search_after_write(session: &Session, changed: &kataan_core::id::CanonicalId) {
+    if let Err(error) = refresh_search_for(session.root, changed) {
+        session.freshness.rebuilt(false);
         tracing::warn!(error = %error, "search refresh after write failed; index is stale");
     }
 }
@@ -65,15 +69,30 @@ fn refresh_search_for(vault: &Path, changed: &kataan_core::id::CanonicalId) -> R
     Ok(())
 }
 
-/// Rebuild the FTS index from the current vault state.
-pub fn reindex_search(loaded: &LoadedVault) -> Result<()> {
-    SearchIndex::open_default(&loaded.root)?.reindex_loaded(loaded)?;
-    Ok(())
+#[cfg(test)]
+fn call(vault: &Path, name: &str, args: &Value) -> Result<String> {
+    execute(&Session::new(vault, false), name, args)
 }
 
-/// Execute a tool by name. `Err` becomes an `isError` tool result upstream.
-pub fn call(vault: &Path, name: &str, args: &Value) -> Result<String> {
+pub fn execute(session: &Session, name: &str, args: &Value) -> Result<String> {
+    let vault = session.root;
+    if session.read_only && matches!(name, "search" | "search_reindex" | "search_status") {
+        kataan_search::check_read_only_cache(vault)?;
+    }
     match name {
+        "read_file" => files::read(vault, args),
+        "search_reindex" | "validate" | "capabilities" | "search_status" => {
+            parse_args::<NoArgs>(name, args)?;
+            match name {
+                "search_reindex" => to_json(&session.reindex(LoadedVault::load(vault))?),
+                "capabilities" => session.capabilities(),
+                "search_status" => session.status(),
+                _ => {
+                    let report = kataan_core::validate::validate(vault)?;
+                    to_json(&json!({"ok":report.is_ok(),"diagnostics":report.diagnostics}))
+                }
+            }
+        }
         "search" => search(vault, args),
         "get_document" => get_document(vault, args),
         "documents" => documents(vault, args),
@@ -91,11 +110,11 @@ pub fn call(vault: &Path, name: &str, args: &Value) -> Result<String> {
         }
         "neighbors" => neighbors(vault, args),
         "subgraph" => model::subgraph(vault, args),
-        "create_document" => create_document(vault, args),
-        "update_document" => update_document(vault, args),
-        "add_edge" => add_edge(vault, args),
-        "remove_edge" => remove_edge(vault, args),
-        "replace_edges_for_predicate" => replace_edges_for_predicate(vault, args),
+        "create_document" => create_document(session, args),
+        "update_document" => update_document(session, args),
+        "add_edge" => add_edge(session, args),
+        "remove_edge" => remove_edge(session, args),
+        "replace_edges_for_predicate" => replace_edges_for_predicate(session, args),
         other => Err(anyhow!("unknown tool `{other}`")),
     }
 }
@@ -137,12 +156,14 @@ fn get_folder(vault: &Path, args: &Value) -> Result<String> {
     let id = canonical("id", &parse_args::<IdArgs>("get_folder", args)?.id)?;
     let loaded = LoadedVault::load(vault)?;
     let ignore = kataan_core::ignore::VaultIgnore::load(vault)?;
-    if let kataan_core::vault::Folder::FileBacked(children) = loaded.folder(&id, &ignore)? {
+    let folder = loaded.folder(&id, &ignore)?;
+    let files = files::listing(&loaded, id.as_str())?;
+    if let kataan_core::vault::Folder::FileBacked(children) = folder {
         let folders = children
             .into_iter()
             .map(|child| child.id)
             .collect::<Vec<_>>();
-        return to_json(&json!({"id":id.as_str(),"folders":folders,"documents":[]}));
+        return to_json(&json!({"id":id.as_str(),"folders":folders,"documents":[],"files":files}));
     }
     let (mut folders, mut documents) = (Vec::new(), Vec::new());
     for child in loaded.graph.children_of(&id) {
@@ -156,7 +177,9 @@ fn get_folder(vault: &Path, args: &Value) -> Result<String> {
             documents.push(child.as_str().to_owned());
         }
     }
-    to_json(&json!({ "id": id.as_str(), "folders": folders, "documents": documents }))
+    to_json(
+        &json!({ "id": id.as_str(), "folders": folders, "documents": documents, "files":files }),
+    )
 }
 
 fn resolve_path(vault: &Path, args: &Value) -> Result<String> {
@@ -196,28 +219,31 @@ fn neighbors(vault: &Path, args: &Value) -> Result<String> {
     to_json(&result)
 }
 
-fn create_document(vault: &Path, args: &Value) -> Result<String> {
+fn create_document(session: &Session, args: &Value) -> Result<String> {
+    let vault = session.root;
     let mut request = parse_args::<mutate::NewDocument>("create_document", args)?;
     // Writes over MCP are always attributed to the agent actor, whatever the
     // caller said.
     request.actor = None;
     let id = mutate::create_document(vault, request)?;
-    refresh_search_after_write(vault, &id);
+    refresh_search_after_write(session, &id);
     to_json(&json!({ "id": id.as_str() }))
 }
 
-fn update_document(vault: &Path, args: &Value) -> Result<String> {
+fn update_document(session: &Session, args: &Value) -> Result<String> {
+    let vault = session.root;
     let request: UpdateArgs = parse_args("update_document", args)?;
     let id = canonical("id", &request.id)?;
     let mut patch = request.edit.patch;
     // Writes over MCP are always attributed to the agent actor.
     patch.actor = None;
     mutate::update_document(vault, &id, request.edit.body, patch)?;
-    refresh_search_after_write(vault, &id);
+    refresh_search_after_write(session, &id);
     to_json(&json!({ "id": id.as_str(), "updated": true }))
 }
 
-fn remove_edge(vault: &Path, args: &Value) -> Result<String> {
+fn remove_edge(session: &Session, args: &Value) -> Result<String> {
+    let vault = session.root;
     let request: EdgeArgs = parse_args("remove_edge", args)?;
     let (source, target) = (
         canonical("source", &request.source)?,
@@ -225,13 +251,14 @@ fn remove_edge(vault: &Path, args: &Value) -> Result<String> {
     );
     let predicate = request.predicate;
     mutate::remove_edge(vault, &source, &predicate, &target)?;
-    refresh_search_after_write(vault, &source);
+    refresh_search_after_write(session, &source);
     to_json(
         &json!({ "source": source.as_str(), "predicate": predicate, "target": target.as_str(), "removed": true }),
     )
 }
 
-fn replace_edges_for_predicate(vault: &Path, args: &Value) -> Result<String> {
+fn replace_edges_for_predicate(session: &Session, args: &Value) -> Result<String> {
+    let vault = session.root;
     let request: ReplaceEdgesArgs = parse_args("replace_edges_for_predicate", args)?;
     let source = canonical("source", &request.source)?;
     let predicate = request.predicate;
@@ -241,7 +268,7 @@ fn replace_edges_for_predicate(vault: &Path, args: &Value) -> Result<String> {
         .map(|target| canonical("targets", target))
         .collect::<Result<Vec<_>>>()?;
     mutate::replace_edges_for_predicate(vault, &source, &predicate, &targets)?;
-    refresh_search_after_write(vault, &source);
+    refresh_search_after_write(session, &source);
     to_json(&json!({
         "source": source.as_str(),
         "predicate": predicate,
@@ -249,7 +276,8 @@ fn replace_edges_for_predicate(vault: &Path, args: &Value) -> Result<String> {
     }))
 }
 
-fn add_edge(vault: &Path, args: &Value) -> Result<String> {
+fn add_edge(session: &Session, args: &Value) -> Result<String> {
+    let vault = session.root;
     let request: EdgeArgs = parse_args("add_edge", args)?;
     let (source, target) = (
         canonical("source", &request.source)?,
@@ -257,7 +285,7 @@ fn add_edge(vault: &Path, args: &Value) -> Result<String> {
     );
     let predicate = request.predicate;
     mutate::add_edge(vault, &source, &predicate, &target)?;
-    refresh_search_after_write(vault, &source);
+    refresh_search_after_write(session, &source);
     to_json(
         &json!({ "source": source.as_str(), "predicate": predicate, "target": target.as_str() }),
     )

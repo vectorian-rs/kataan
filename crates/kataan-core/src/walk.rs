@@ -104,7 +104,10 @@ fn collect_files(
             source,
         })?;
         let path = entry.path();
-        let name = entry.file_name().to_string_lossy().to_string();
+        // A lossy spelling could refer to a different file (even a symlink).
+        let Ok(name) = entry.file_name().into_string() else {
+            continue;
+        };
         if name.starts_with('.') {
             // Dotfiles are configuration for other tools, not vault content —
             // and `.git` is the reason to say so explicitly.

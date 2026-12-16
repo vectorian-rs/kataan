@@ -182,19 +182,21 @@ impl SearchIndex {
     pub fn status_at_path(path: impl AsRef<Path>) -> Result<SearchStatus> {
         let path = path.as_ref().to_path_buf();
         if !path.exists() {
-            return Ok(SearchStatus {
-                index_path: path.display().to_string(),
-                exists: false,
-                item_count: 0,
-                document_count: 0,
-                folder_count: 0,
-                file_count: 0,
-                last_indexed_at: None,
-            });
+            return Ok(Self { path }.missing_status());
         }
+        Self::open(path)?.status()
+    }
 
-        let index = Self::open(&path)?;
-        index.status()
+    fn missing_status(&self) -> SearchStatus {
+        SearchStatus {
+            index_path: self.path.display().to_string(),
+            exists: false,
+            item_count: 0,
+            document_count: 0,
+            folder_count: 0,
+            file_count: 0,
+            last_indexed_at: None,
+        }
     }
 
     pub fn path(&self) -> &Path {
@@ -430,7 +432,11 @@ impl SearchIndex {
 
     pub fn status(&self) -> Result<SearchStatus> {
         let connection = self.connect()?;
-        let counts = count_by_kind(&connection)?;
+        self.status_from(&connection)
+    }
+
+    fn status_from(&self, connection: &Connection) -> Result<SearchStatus> {
+        let counts = count_by_kind(connection)?;
         let count_of = |kind: &str| counts.get(kind).copied().unwrap_or(0);
 
         Ok(SearchStatus {
@@ -440,7 +446,7 @@ impl SearchIndex {
             document_count: count_of(Kind::Document.as_str()),
             folder_count: count_of(Kind::Folder.as_str()),
             file_count: count_of(Kind::File.as_str()),
-            last_indexed_at: metadata_value(&connection, "last_indexed_at")?,
+            last_indexed_at: metadata_value(connection, "last_indexed_at")?,
         })
     }
 
@@ -475,6 +481,8 @@ impl SearchIndex {
 mod cache_location;
 pub use cache_location::check_read_only_cache;
 mod files;
+pub use files::{read_standalone_text, standalone_files};
+pub mod freshness;
 mod sql;
 
 use sql::*;
@@ -729,36 +737,12 @@ mod tests;
 /// PDFs, the source, the JSON records — roughly half the text in a working
 /// vault, and none of it was searchable.
 fn file_items(loaded: &LoadedVault) -> Result<Vec<SearchItem>> {
-    let ignore = kataan_core::scan::ScanIgnore::load(&loaded.root, &loaded.index.scan)?;
-    let artifacts = kataan_core::ignore::VaultIgnore::load(&loaded.root)?;
-    let owned: std::collections::BTreeSet<PathBuf> = loaded
-        .documents
-        .values()
-        .flat_map(|record| [record.markdown_path.clone(), record.toml_path.clone()])
-        .collect();
-
     let mut items = Vec::new();
-    for relative in kataan_core::walk::vault_files(&loaded.root, &ignore)? {
-        let full = loaded.root.join(&relative);
-        // Apply serving visibility in addition to scan exclusions. Combining
-        // the pattern lists would let one policy's negations undo the other.
-        if artifacts.should_ignore_path(&full)
-            || owned.contains(&full)
-            || !files::is_indexable(&relative)
-        {
+    for relative in standalone_files(loaded)? {
+        if !files::is_indexable(&relative) {
             continue;
         }
-        // Read the head of the file, not all of it: one generated blob should
-        // not be able to dominate the index.
-        let Ok(metadata) = std::fs::metadata(&full) else {
-            continue;
-        };
-        if metadata.len() > files::MAX_INDEXED_FILE_BYTES {
-            continue;
-        }
-        // Binary content that slipped past the extension check reads as invalid
-        // UTF-8; skipping is better than indexing mojibake.
-        let Ok(body) = std::fs::read_to_string(&full) else {
+        let Ok(body) = files::read_text(&loaded.root, &relative) else {
             continue;
         };
         items.push(SearchItem::from_file(&relative, body));
