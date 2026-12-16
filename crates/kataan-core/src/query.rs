@@ -12,10 +12,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
 
-use crate::{
-    document::display_name, id::CanonicalId, title::title_from_id, vault::LoadedVault, wire::Csv,
-    Error, Result,
-};
+use crate::{id::CanonicalId, vault::LoadedVault, wire::Csv, Error, Result};
 
 /// Which direction to follow edges in.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -539,7 +536,7 @@ fn summarize_record(id: &CanonicalId, record: &crate::vault::DocumentRecord) -> 
     DocumentSummary {
         id: id.as_str().to_owned(),
         r#type: record.metadata.r#type.clone(),
-        title: display_name(&record.metadata).unwrap_or_else(|| title_from_id(id.as_str())),
+        title: record.title(),
         status: record.metadata.status.clone(),
         labels: record.metadata.labels.clone(),
         is_folder_index: record.is_folder_index,

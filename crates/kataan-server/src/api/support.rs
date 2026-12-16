@@ -451,7 +451,7 @@ pub(super) fn direct_folders(
             let child = loaded.documents.get(&child_id)?;
             child.is_folder_index.then(|| FolderChildResponse {
                 id: child_id.as_str().to_owned(),
-                name: document_name(child).unwrap_or_else(|| title_from_id(child_id.as_str())),
+                name: child.title(),
                 has_index: true,
             })
         })
@@ -523,8 +523,4 @@ fn document_modified_at(document: &kataan_core::vault::DocumentRecord) -> Option
                 .max_by_key(|(modified, _)| *modified)
                 .map(|(_, utc)| utc)
         })
-}
-
-pub(super) fn document_name(document: &kataan_core::vault::DocumentRecord) -> Option<String> {
-    kataan_core::document::display_name(&document.metadata)
 }

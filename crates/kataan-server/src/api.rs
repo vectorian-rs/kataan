@@ -397,7 +397,7 @@ pub async fn folders(State(state): State<AppState>) -> Result<Json<FoldersRespon
             folder: folder.clone(),
             name: Some(
                 record
-                    .and_then(document_name)
+                    .map(kataan_core::vault::DocumentRecord::title)
                     .unwrap_or_else(|| title_from_id(folder)),
             ),
             icon: loaded

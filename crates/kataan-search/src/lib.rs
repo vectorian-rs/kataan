@@ -4,10 +4,7 @@ use std::{
 };
 
 use anyhow::{Context, Result};
-use kataan_core::{
-    title::title_from_id,
-    vault::{DocumentRecord, LoadedVault},
-};
+use kataan_core::vault::{DocumentRecord, LoadedVault};
 use rusqlite::{params, Connection};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -567,7 +564,7 @@ impl SearchItem {
         };
         let id = record.id.as_str().to_owned();
         let path = kataan_core::walk::relative_slug(&loaded.root, &record.markdown_path);
-        let title = document_title(record, markdown);
+        let title = Some(first_markdown_heading(markdown).unwrap_or_else(|| record.title()));
         let extension = record
             .markdown_path
             .extension()
@@ -627,12 +624,6 @@ fn fts_query_for(query: &str) -> Option<String> {
 
 fn blank_as_none(value: Option<&str>) -> Option<&str> {
     value.map(str::trim).filter(|trimmed| !trimmed.is_empty())
-}
-
-fn document_title(record: &DocumentRecord, markdown: &str) -> Option<String> {
-    first_markdown_heading(markdown)
-        .or_else(|| kataan_core::document::display_name(&record.metadata))
-        .or_else(|| Some(title_from_id(record.id.as_str())))
 }
 
 fn first_markdown_heading(markdown: &str) -> Option<String> {
