@@ -4,7 +4,7 @@ folder = "raw"
 icon = "circle"
 
 markdown = "raw.md"
-markdown_checksum = "blake3:todo"
+markdown_checksum = "blake3:cad73a8044a75038af31856d96f4a7d00a2b818e778326de8f0020383c5199a7"
 
 created_by = "system"
 last_updated_by = "system"

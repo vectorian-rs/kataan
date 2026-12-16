@@ -1,4 +1,13 @@
+type = "raw"
+markdown = "index.md"
 name = "Raw"
 description = "Original source material before transformation."
 default_type = "raw"
-folder_checksum = "blake3:todo"
+folder_checksum = "blake3:8328a1956bde59c1b9731e971f37ba9f2ce75df5997a642ff284dc9d9ee269e4"
+
+[[documents]]
+slug = "pilot"
+markdown = "pilot.md"
+toml = "pilot.toml"
+markdown_checksum = "blake3:0268cf5b1e0f31fcfa57bcecf1b96c87086c303cb94853596086121694f9271d"
+toml_checksum = "blake3:26b99600ab10016d334c2d6e1a4ecace21ad87db2cd26e47f2b0d4cf434310d8"

@@ -153,22 +153,23 @@ fn process_change_inner(
         return Ok(());
     }
 
+    // Serialize the observation with reindexing. A later successful rebuild
+    // supersedes it, even when the changed vault fails validation or reload.
+    let _writer = state.lock_writes();
+    state.freshness.changed();
     debug!(vault = %state.vault_path.display(), "processing filesystem change");
     let report = kataan_core::validate::validate(state.vault_path.as_ref())?;
     let mut diagnostics = watch_diagnostics(&report);
 
-    let should_rebuild = !diagnostics.is_empty()
+    let should_rebuild = !state.read_only
+        && !diagnostics.is_empty()
         && diagnostics
             .iter()
             .all(|diagnostic| is_rebuild_repairable(&diagnostic.code));
 
     let mut final_fingerprint = digest;
     let mut rebuilt = false;
-    // The watcher writes too, on its own thread. Held across the rebuild *and*
-    // the reload below, so a repair cannot land between an acknowledged write
-    // and that write's own refresh, and so the snapshot published here cannot
-    // be older than one a concurrent write already published.
-    let _writer = state.lock_writes();
+    // The writer lock covers both repair and publication of the new snapshot.
     if should_rebuild {
         info!(vault = %state.vault_path.display(), "filesystem watcher rebuilding repairable index drift");
         kataan_core::rebuild::rebuild_indexes(state.vault_path.as_ref())?;
@@ -333,11 +334,56 @@ mod tests {
     use super::*;
 
     #[test]
+    fn read_only_watcher_reports_drift_without_repairing_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("vault");
+        kataan_core::init::init_vault(&root, "Test").unwrap();
+        let mut state = AppState::new(root.clone()).unwrap();
+        state.read_only = true;
+        let sidecar = root.join("notes/index.toml");
+        let before = fs::read(&sidecar).unwrap();
+        fs::write(root.join("notes/new.md"), "external change").unwrap();
+        fs::write(
+            root.join("notes/new.toml"),
+            "type = \"note\"\nmarkdown = \"new.md\"\n",
+        )
+        .unwrap();
+        let mut fingerprint = VaultFingerprint::scan(&root, &state.ignore()).unwrap();
+        process_change_inner(&state, &mut fingerprint).unwrap();
+        assert_eq!(fs::read(sidecar).unwrap(), before);
+        let status = state.watch.read().unwrap();
+        assert!(status.last_rebuild_at.is_none());
+        assert!(!status.diagnostics.is_empty());
+    }
+
+    #[test]
     fn rebuild_repairable_codes_are_limited_to_drift() {
         assert!(is_rebuild_repairable("checksum-mismatch"));
         assert!(is_rebuild_repairable("index-drift"));
         assert!(!is_rebuild_repairable("invalid-toml"));
         assert!(!is_rebuild_repairable("missing-folder-index"));
+    }
+
+    #[test]
+    fn watcher_marks_index_stale_until_reindex() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("vault");
+        kataan_core::init::init_vault(&root, "Test").unwrap();
+        let state = AppState::new(root.clone()).unwrap();
+        state
+            .search
+            .reindex_loaded(&state.vault.read().unwrap())
+            .unwrap();
+        state.freshness.rebuilt(true);
+        fs::write(root.join("notes/index.md"), "tamarind").unwrap();
+        let mut fingerprint = VaultFingerprint::scan(&root, &state.ignore()).unwrap();
+        process_change_inner(&state, &mut fingerprint).unwrap();
+        let status =
+            serde_json::to_value(state.freshness.status(state.search.status().unwrap())).unwrap();
+        assert_eq!(status["state"], "stale");
+        assert_eq!(status["reason"], "vault_changed");
+        assert_eq!(status["action"], "reindex");
+        assert!(status["last_indexed_at"].is_string());
     }
 
     fn temp_dir(name: &str) -> PathBuf {

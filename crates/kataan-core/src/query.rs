@@ -109,16 +109,16 @@ pub const MAX_SUBGRAPH_LINKS: usize = 20_000;
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "lowercase")]
 pub enum Include {
-    /// The summary only — enough to render a link or a row.
+    // The summary only — enough to render a link or a row.
     #[default]
     Metadata,
-    /// Summary plus the document's full metadata: its declared fields, its
-    /// timestamps, its edges, and any key the vault added that kataan does not
-    /// model. Free: `LoadedVault` already holds all of it in memory, so this
-    /// reads nothing from disk.
+    // Summary plus the document's full metadata: its declared fields, its
+    // timestamps, its edges, and any key the vault added that kataan does not
+    // model. Free: `LoadedVault` already holds all of it in memory, so this
+    // reads nothing from disk.
     Full,
-    /// Summary plus the Markdown body. This one *does* cost a filesystem read
-    /// per document, because bodies are deliberately not held in memory.
+    // Summary plus the Markdown body. This one *does* cost a filesystem read
+    // per document, because bodies are deliberately not held in memory.
     Markdown,
 }
 
@@ -148,19 +148,23 @@ pub struct LinkedTo {
 ///
 /// [`link_filter`]: Self::link_filter
 #[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct DocumentQuery {
-    /// Fetch these ids specifically. Order is preserved and unresolved ids are
-    /// reported in `missing` rather than failing the call.
-    #[serde(default)]
+    /// Ordered ids. Unresolved ids appear in missing.
+    #[serde(
+        default,
+        deserialize_with = "nonempty_ids",
+        skip_serializing_if = "Csv::is_empty"
+    )]
+    #[schemars(length(min = 1))]
     pub ids: Csv,
-    /// Restrict to a document type. Subtypes count: a type declaring
-    /// `extends = "company"` is matched by `type = "company"`.
+    /// Includes subtypes.
     #[serde(default)]
     pub r#type: Option<String>,
-    /// Restrict to a status.
+    /// Match this status.
     #[serde(default)]
     pub status: Option<String>,
-    /// Documents carrying every one of these labels.
+    /// Match all labels.
     #[serde(default)]
     pub labels: Csv,
     /// Documents whose id is this folder or below it.
@@ -169,58 +173,48 @@ pub struct DocumentQuery {
     /// Restrict to documents with an edge to this id.
     #[serde(default)]
     pub linked_to: Option<String>,
-    /// With `linked_to`: restrict to one predicate. Ignored without it.
+    /// Restrict to one predicate. Requires `linked_to`.
     #[serde(default)]
     pub predicate: Option<String>,
-    /// With `linked_to`: which direction to follow. Ignored without it.
+    /// Relative to linked_to. Set linked_to for in or out.
     #[serde(default)]
     pub direction: Direction,
-    /// Keep documents whose `occurred_at` is on or after this bound.
-    ///
-    /// Inclusive, and compared *at the precision of the bound*: `after` and
-    /// `before` of `2026-08-29` both include everything that happened that day,
-    /// instants included. A bound with a clock compares against the full
-    /// timestamp. Without this rule a bare day would exclude the very instants
-    /// it names, since `2026-08-29` sorts before `2026-08-29T09:00:00Z`.
-    ///
-    /// A document with no `occurred_at` cannot satisfy a bound and is excluded
-    /// whenever either is given.
+    /// Inclusive occurred_at lower bound. Dates include the whole day; undated records excluded.
     #[serde(default)]
     pub after: Option<String>,
-    /// Keep documents whose `occurred_at` is on or before this bound. See
-    /// [`after`](Self::after) for how precision is handled.
+    /// Inclusive occurred_at upper bound. Dates include the whole day.
     #[serde(default)]
     pub before: Option<String>,
-    /// Sort order. Defaults to canonical id, which is what the vault's own
-    /// ordering is, so paging is stable without asking for anything. Ties
-    /// always break on id, and documents missing the chosen timestamp sort last
-    /// in both directions.
+    /// Sort key, default id.
     #[serde(default)]
     pub order: Order,
-    /// Reverse the order. `order = updated_at` with this set is "what changed
-    /// most recently".
+    /// Descending order.
     #[serde(default)]
     pub desc: bool,
-    /// How much of each document to return.
+    /// metadata: summaries; full: add all fields and edges; markdown: add bodies instead.
     #[serde(default)]
     pub include: Include,
-    /// Page size, at most 1000. Asking for more is an error rather than a
-    /// clamp, and omitting it errors rather than truncating when more than 100
-    /// documents match — a caller rebuilding a graph must not be able to
-    /// mistake a partial answer for a complete one.
-    #[serde(default)]
+    /// Page size up to 1000. Omission refuses more than 100 remaining matches.
+    #[serde(default, deserialize_with = "crate::wire::positive_limit")]
+    #[schemars(range(min = 1, max = 1000))]
     pub limit: Option<usize>,
     /// How many matches to skip. Use with `limit` to page.
     #[serde(default)]
     pub offset: usize,
 }
 
+fn nonempty_ids<'de, D: serde::Deserializer<'de>>(d: D) -> std::result::Result<Csv, D::Error> {
+    let ids = Csv::deserialize(d)?;
+    if ids.is_empty() {
+        return Err(serde::de::Error::custom(
+            "ids must not be empty; omit for a listing",
+        ));
+    }
+    Ok(ids)
+}
+
 impl DocumentQuery {
     /// The edge filter, assembled from the three flat fields.
-    ///
-    /// `predicate` and `direction` mean nothing on their own — an edge filter
-    /// needs something to be linked *to* — so they are silently ignored without
-    /// `linked_to` rather than narrowing anything.
     pub fn link_filter(&self) -> Option<LinkedTo> {
         self.linked_to.as_ref().map(|id| LinkedTo {
             id: id.clone(),
@@ -230,23 +224,15 @@ impl DocumentQuery {
     }
 }
 
-/// What [`documents`] sorts on.
-///
-/// Every variant falls back to canonical id for ties, so a page boundary never
-/// depends on iteration order and paging cannot repeat or skip a document.
-/// Documents missing the chosen timestamp sort last, ascending or descending
-/// alike — absent is not "earliest", and burying them under a `desc` query
-/// would be worse than keeping them together at the end.
+/// Sort key for documents. Ties use canonical id; missing dates sort last.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum Order {
     #[default]
     Id,
-    /// When the thing described happened. Author-set.
+    // When the event occurred, not the date the document was authored.
     OccurredAt,
-    /// When the record was first written.
     CreatedAt,
-    /// When the record last changed.
     UpdatedAt,
 }
 
@@ -287,6 +273,13 @@ pub struct DocumentPage {
 pub fn documents(vault: &LoadedVault, query: &DocumentQuery) -> Result<DocumentPage> {
     // A caller who passes `limit` has chosen a page size and gets one; a caller
     // who passes none is protected from a silently truncated answer instead.
+    if query.linked_to.is_none()
+        && (query.predicate.is_some() || query.direction != Direction::Both)
+    {
+        return Err(Error::InvalidRequest(
+            "predicate and direction require linked_to".to_owned(),
+        ));
+    }
     let chose_limit = query.limit.is_some();
     let limit = query.limit.unwrap_or(DEFAULT_DOCUMENT_LIMIT);
     if limit > MAX_DOCUMENT_LIMIT {
@@ -354,8 +347,9 @@ pub fn documents(vault: &LoadedVault, query: &DocumentQuery) -> Result<DocumentP
     // document in the vault when no `ids` were given.
     let path_prefix = query
         .path_prefix
-        .as_ref()
-        .map(|prefix| (prefix.as_str(), format!("{prefix}/")));
+        .as_deref()
+        .map(crate::wire::path_prefix)
+        .map(|prefix| (prefix, format!("{prefix}/")));
 
     let matched: Vec<&CanonicalId> = candidates
         .into_iter()

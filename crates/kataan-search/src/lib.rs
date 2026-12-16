@@ -12,16 +12,27 @@ use rusqlite::{params, Connection};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-#[derive(Debug, Clone, Default, Deserialize)]
+#[derive(Debug, Clone, Default, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct SearchQuery {
+    /// Keyword text. Omit for a filtered listing.
     pub q: Option<String>,
+    /// document, folder or file. Folder indexes can represent entities. Files have paths, not ids.
     pub kind: Option<String>,
+    /// Exact type only; documents includes subtypes.
     #[serde(rename = "type")]
     pub type_filter: Option<String>,
+    /// Restrict to a status.
     pub status: Option<String>,
+    /// Restrict to a facet.
     pub facet: Option<String>,
+    /// Literal document id or file path, including descendants.
     pub path_prefix: Option<String>,
+    /// Page size, default 20, capped at 100. When included, aggregate facets count all matches.
+    #[serde(default, deserialize_with = "kataan_core::wire::positive_limit")]
+    #[schemars(range(min = 1, max = 100))]
     pub limit: Option<usize>,
+    /// Number of matches to skip.
     pub offset: Option<usize>,
 }
 
@@ -31,6 +42,14 @@ pub struct SearchResponse {
     pub mode: SearchMode,
     pub results: Vec<SearchResult>,
     pub facets: Vec<SearchFacetCount>,
+}
+
+/// A lookup page without aggregate counts. Per-hit facets are still present.
+#[derive(Debug, Serialize)]
+pub struct SearchPage {
+    pub query: String,
+    pub mode: SearchMode,
+    pub results: Vec<SearchResult>,
 }
 
 /// How the results were found.
@@ -318,6 +337,24 @@ impl SearchIndex {
     }
 
     pub fn search(&self, query: &SearchQuery) -> Result<SearchResponse> {
+        let (page, facets) = self.search_inner(query, true)?;
+        Ok(SearchResponse {
+            query: page.query,
+            mode: page.mode,
+            results: page.results,
+            facets,
+        })
+    }
+
+    pub fn search_compact(&self, query: &SearchQuery) -> Result<SearchPage> {
+        self.search_inner(query, false).map(|(page, _)| page)
+    }
+
+    fn search_inner(
+        &self,
+        query: &SearchQuery,
+        count_facets: bool,
+    ) -> Result<(SearchPage, Vec<SearchFacetCount>)> {
         let connection = self.connect()?;
         let raw_query = query.q.as_deref().unwrap_or_default().trim().to_owned();
         let fts_query = fts_query_for(&raw_query);
@@ -348,20 +385,23 @@ impl SearchIndex {
         // returned. Counting the page made every number a function of `limit`
         // and hid any facet with no hit on the current page — so the one thing
         // facets are for, seeing what is available to narrow by, did not work.
-        let facets = match (&fts_query, raw_query.is_empty()) {
-            (Some(fts_query), _) => facet_counts_fts(&connection, fts_query, &filters)?,
-            (None, true) => facet_counts_filtered(&connection, &filters)?,
-            // Query text that tokenised to nothing matches nothing, so there is
-            // nothing to narrow.
-            (None, false) => Vec::new(),
+        let facets = if count_facets {
+            match (&fts_query, raw_query.is_empty()) {
+                (Some(fts_query), _) => facet_counts_fts(&connection, fts_query, &filters)?,
+                (None, true) => facet_counts_filtered(&connection, &filters)?,
+                (None, false) => Vec::new(),
+            }
+        } else {
+            Vec::new()
         };
-
-        Ok(SearchResponse {
-            query: raw_query,
-            mode: SearchMode::Keyword,
+        Ok((
+            SearchPage {
+                query: raw_query,
+                mode: SearchMode::Keyword,
+                results,
+            },
             facets,
-            results,
-        })
+        ))
     }
 
     pub fn status(&self) -> Result<SearchStatus> {
@@ -408,6 +448,8 @@ impl SearchIndex {
     }
 }
 
+mod cache_location;
+pub use cache_location::check_read_only_cache;
 mod files;
 mod sql;
 

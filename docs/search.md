@@ -13,7 +13,7 @@
 
 ## Summary
 
-Kataan search should start simple: a local, derived SQLite index using FTS5 for keyword search over vault documents and lightweight artifact metadata. PDFs are indexed by metadata only in v1 because they are usually generated outputs/artifacts, not source knowledge.
+Kataan search should start simple: a local, derived SQLite index using FTS5 for keyword search over vault documents and lightweight artifact metadata. The original proposal below included PDF metadata. The shipping index skips PDFs entirely.
 
 Semantic/vector search can be added later as an optional sidecar using USearch and Reciprocal Rank Fusion (RRF), but it should not be part of the first implementation.
 
@@ -130,9 +130,9 @@ Not yet indexed: binaries, and the metadata (size, mtime, checksum) that a
 metadata-only entry would carry. A file that cannot be read as text is skipped
 entirely rather than entered as a name.
 
-### PDFs
+### PDFs (proposal only)
 
-PDFs are metadata-only in v1.
+If PDF indexing is added, start with metadata only.
 
 Index:
 
@@ -315,18 +315,29 @@ No advanced query language is needed for v1.
 
 ### Initial build
 
-On server startup:
+The HTTP server opens the cache lazily. `GET /api/search/status` returns counts,
+`last_indexed_at` (last successful index update, not proof of completeness),
+`state`, `reason` and `action`. Only `indexed` has no recommended action:
 
-1. Load `LoadedVault`.
-2. Open/create the search database for the vault.
-3. Check index status.
-4. If missing or stale, either rebuild automatically or report stale status and allow `POST /api/search/reindex`.
+| State | Meaning |
+| --- | --- |
+| missing | No completed build, even if opening SQLite created a file. |
+| unverified | Cache exists from outside this server session. |
+| indexed | This process completed a full build with no later observed invalidation. |
+| stale | Watcher observed changed content. Cached results may be outdated. |
+| failed | A refresh failed. Check logs, correct the cause and reindex. |
 
-For the first implementation, manual rebuild is acceptable.
+For `action: "reindex"`, use `POST /api/search/reindex`. A successful full build
+clears the warning; a single-document refresh cannot. Search remains available
+when the old cache is readable. An inaccessible database can itself return an
+HTTP error. Watcher observations are conservative, not a cross-process guarantee:
+notifications can lag, include local writes or be missed. Check `/api/watch` for
+watcher errors. Read known IDs directly to confirm evidence. MCP rebuilds on
+startup; restart it after external changes. It does not subscribe to HTTP status.
 
 ### Reindex command
 
-`POST /api/search/reindex` rebuilds the whole index in one transaction:
+`POST /api/search/reindex` reloads the vault from disk, then builds a new index in one transaction:
 
 1. Drop and recreate the tables (so the schema is always current).
 2. Index every document from `LoadedVault`.

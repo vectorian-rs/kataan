@@ -21,6 +21,7 @@ use super::{blocking, core_error, read_loaded_vault, reject_cross_site, ApiError
 /// One edge, named by its three parts. Deserialized straight into the shape
 /// `mutate` takes, as MCP does with the same names.
 #[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct EdgeRequest {
     pub source: String,
     pub predicate: String,
@@ -28,6 +29,7 @@ pub struct EdgeRequest {
 }
 
 #[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct ReplaceEdgesRequest {
     pub source: String,
     pub predicate: String,
@@ -72,6 +74,7 @@ where
         // returning, so a caller that writes and immediately reads sees its own
         // write rather than the previous state.
         if let Err(error) = state.reload() {
+            state.freshness.rebuilt(false);
             error!(error = %error, "vault reload after write failed; reads are stale");
             return Err(ApiError::from(error));
         }
@@ -86,14 +89,19 @@ where
                     .refresh_document_tree(&loaded, &changed)
                     .unwrap_or(false);
                 if !refreshed {
-                    if let Err(error) = state.search.reindex_loaded(&loaded) {
+                    let result = state.search.reindex_loaded(&loaded);
+                    state.freshness.rebuilt(result.is_ok());
+                    if let Err(error) = result {
                         // The write succeeded; only the index is behind. Saying
                         // so beats failing a write that actually landed.
                         warn!(error = %error, "search reindex after write failed; index is stale");
                     }
                 }
             }
-            Err(error) => warn!(error = ?error, "search refresh after write skipped"),
+            Err(error) => {
+                state.freshness.rebuilt(false);
+                warn!(error = ?error, "search refresh after write skipped");
+            }
         }
         Ok(result)
     })

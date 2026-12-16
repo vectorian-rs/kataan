@@ -18,12 +18,11 @@ interact with a vault two ways:
   directly and then run `rebuild-indexes` + `validate` (or the equivalent server
   endpoints).
 
-Either way, the guidance is the same: use the smallest useful context (vault and
-folder indexes first, metadata and graph summaries next, full Markdown only when
-needed), make small non-destructive changes, and preserve human-authored content
-and raw intake. Removing a document from active views is a `status = "archived"`
-change; deleting files is a human decision. `docs/kataan-agent-guide.md` (shipped
-in the CLI via `kataan guide`) is the operational reference.
+Start with [the question](kataan-agent-guide.md#start-here-answering-a-question-over-mcp),
+not a mandatory sequence of index reads. Make small non-destructive changes
+and preserve human-authored content and raw intake. Removing a document from
+active views is a `status = "archived"` change; deleting files is a human
+decision. `kataan-cli guide` prints the operational reference.
 
 ## Human and agent collaboration
 
@@ -62,34 +61,29 @@ requests cannot interleave a read of the old sidecar with a write of the new
 one, and their index rebuilds cannot cross. The lock is held on the blocking
 pool rather than an async worker, so waiting writers do not occupy the runtime.
 
-A write refreshes the `Arc<RwLock<LoadedVault>>` metadata index and the search
-index before returning, so a caller that writes and immediately reads sees its
-own write. Reads take a short read lock and should avoid holding it while
-reading large Markdown bodies.
-
-MCP never needed the lock — it is one process over stdio, so its writes were
-already serial. The HTTP surface is concurrent by construction.
+After a write the server reloads metadata and attempts a search refresh.
+Search refresh can fail after commit; reindex rather than replaying a write.
+MCP serializes requests within one stdio process. Neither lock nor queue
+coordinates other processes or direct file edits.
 
 `LoadedVault` is metadata-only: it stores config, ontology, type registry, document records, labels/facets, graph, checksums, diagnostics, and paths. It does not keep full Markdown bodies in memory. Markdown is read on demand from the file path in the document record.
 
 Every Markdown and TOML write is atomic: write a temporary file in the same directory, fsync, then rename/persist. Rebuild operations are per-folder atomic so a crash mid-rebuild does not corrupt indexes.
 
-External file changes are detected with filesystem notifications where available. Watcher events are debounced and batched. Kataan applies the smallest safe metadata update for clear changes, such as reparsing one TOML file or recomputing one Markdown checksum. Ambiguous structural changes fall back to reloading the whole `LoadedVault`.
+When enabled, the filesystem watcher batches changes and reloads metadata.
+It does not refresh keyword search. Reindex after external edits.
 
 There is no cross-process file lock in v1. Mutating CLI commands should be avoided while the server is running unless the watcher can observe and reconcile the changes.
 
 ## Boot and API modes
 
-Server boot:
+A vault that cannot load prevents startup. A loadable vault can still have
+validation errors. A successful `GET /api/health` proves liveness, not validity
+or permission to write. Run `POST /api/validate` explicitly. Existing errors do
+not disable writes. For trials, restrict access or serve a disposable copy;
+see the [agent guide](kataan-agent-guide.md) for server options.
 
-1. Load `vault/kataan.toml` and limits.
-2. Walk the vault and compute BLAKE3 checksums on all files.
-3. Detect drift vs. stored checksums in folder indexes.
-4. Validate structure, references, depth, and type-folder mapping.
-5. If errors exist, serve read-only API plus diagnostics and expose rebuild.
-6. If clean, enable the full API.
-
-The HTTP API is read/write. Documents and edges can be created, updated and
+The HTTP API is read/write by default. Documents and edges can be created, updated and
 linked over HTTP as well as MCP:
 
 | Route | Does |
@@ -126,13 +120,11 @@ stdio (no SDK dependency). It is **read + write**:
   MCP; the CLI has `ontology` only.
 - Writes: `create_document`, `update_document`, `add_edge`, `remove_edge`,
   `replace_edges_for_predicate` — routed through the
-  validated mutation layer, with the search index refreshed after each write.
+  validated mutation layer, with best-effort search refresh after each write.
 
-Graph and bulk reads are shared with the HTTP API and the CLI over one
-implementation in `kataan_core::query`, so all three answer identically.
-`neighbors` is the only way to read incoming edges: `get_document` returns the
-raw `edges` table, which is outgoing-only, so the inverse and symmetric
-predicates declared in `ontology.toml` are invisible to it.
+HTTP and MCP share graph and bulk reads in `kataan_core::query`. The CLI also
+exposes the graph queries. `neighbors` and `documents` with `linked_to` can
+follow incoming edges. `get_document` only shows the authored edges table.
 
 Tool failures (unknown type, id collision, ontology-illegal edge, invalid status)
 surface as MCP `isError` results rather than corrupting the vault. Reads return

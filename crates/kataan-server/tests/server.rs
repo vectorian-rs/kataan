@@ -5,7 +5,7 @@
 
 use std::{
     io::{Read, Write},
-    net::TcpStream,
+    net::{SocketAddr, TcpListener, TcpStream},
     process::{Child, Command},
     time::{Duration, Instant},
 };
@@ -20,9 +20,40 @@ impl Drop for ServerGuard {
     }
 }
 
+// Fixed ports let simultaneous worktree checks query each other's vaults.
+// Pick an ephemeral port immediately before spawning. The handoff is not
+// atomic, so also check that our own child is still alive after startup.
+fn start_server(vault: &std::path::Path) -> (ServerGuard, SocketAddr, String) {
+    let addr = TcpListener::bind("127.0.0.1:0")
+        .unwrap()
+        .local_addr()
+        .unwrap();
+    let mut server = ServerGuard(
+        Command::new(env!("CARGO_BIN_EXE_kataan-server"))
+            .arg("--vault")
+            .arg(vault)
+            .arg("--bind")
+            .arg(addr.to_string())
+            .spawn()
+            .expect("spawn kataan-server"),
+    );
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        let response = http_get(addr, "/api/health");
+        if let Some(status) = server.0.try_wait().unwrap() {
+            panic!("test server exited during startup on {addr}: {status}");
+        }
+        if let Ok(health) = response {
+            return (server, addr, health);
+        }
+        assert!(Instant::now() < deadline, "server never became reachable");
+        std::thread::sleep(Duration::from_millis(200));
+    }
+}
+
 /// Minimal HTTP/1.1 GET over a raw socket (no client dependency). Returns the
 /// full response text, or an error if the connection is refused (server not up).
-fn http_get(addr: &str, path: &str) -> std::io::Result<String> {
+fn http_get(addr: SocketAddr, path: &str) -> std::io::Result<String> {
     let mut stream = TcpStream::connect(addr)?;
     stream.set_read_timeout(Some(Duration::from_secs(5)))?;
     write!(
@@ -40,25 +71,7 @@ fn server_binary_boots_and_serves_the_api() {
     let vault = dir.path().join("vault");
     kataan_core::init::init_vault(&vault, "Test Vault").unwrap();
 
-    let addr = "127.0.0.1:38799";
-    let server = ServerGuard(
-        Command::new(env!("CARGO_BIN_EXE_kataan-server"))
-            .args(["--vault"])
-            .arg(&vault)
-            .args(["--bind", addr])
-            .spawn()
-            .expect("spawn kataan-server"),
-    );
-
-    // Wait for the server to bind (poll health up to ~10s).
-    let deadline = Instant::now() + Duration::from_secs(10);
-    let health = loop {
-        if let Ok(response) = http_get(addr, "/api/health") {
-            break response;
-        }
-        assert!(Instant::now() < deadline, "server never became reachable");
-        std::thread::sleep(Duration::from_millis(200));
-    };
+    let (server, addr, health) = start_server(&vault);
     assert!(health.contains("200 OK"), "health status: {health}");
     assert!(health.contains("\"ok\":true"), "health body: {health}");
     #[cfg(feature = "embed-ui")]
@@ -161,24 +174,7 @@ fn a_slow_request_does_not_stall_the_rest_of_the_api() {
         "pub fn compute(value: u64) -> u64 { value.wrapping_mul(2718281828).rotate_left(7) }\n";
     std::fs::write(code_dir.join("big.rs"), unit.repeat(6_000)).unwrap();
 
-    let addr = "127.0.0.1:38801";
-    let server = ServerGuard(
-        Command::new(env!("CARGO_BIN_EXE_kataan-server"))
-            .args(["--vault"])
-            .arg(&vault)
-            .args(["--bind", addr])
-            .spawn()
-            .expect("spawn kataan-server"),
-    );
-
-    let deadline = Instant::now() + Duration::from_secs(10);
-    loop {
-        if http_get(addr, "/api/health").is_ok() {
-            break;
-        }
-        assert!(Instant::now() < deadline, "server never became reachable");
-        std::thread::sleep(Duration::from_millis(200));
-    }
+    let (server, addr, _) = start_server(&vault);
 
     // Confirm the file is actually reachable and expensive, so a later pass
     // cannot be "the request 404'd instantly".

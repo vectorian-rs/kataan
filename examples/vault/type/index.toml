@@ -1,4 +1,55 @@
+type = "type-definition"
+markdown = "index.md"
 name = "Types"
 description = "Type definitions."
 default_type = "type-definition"
-folder_checksum = "blake3:todo"
+folder_checksum = "blake3:2890ca350d443f5c7b542d0de21840bcb6e01fdfa713787494ec5048a15a2b16"
+
+[[documents]]
+slug = "code"
+markdown = "code.md"
+toml = "code.toml"
+markdown_checksum = "blake3:4cc1de676b50487948aa6a397215cfc86ac57e12224e46e21dd7ac3b15e14d33"
+toml_checksum = "blake3:cd686e9d0aa3d0bc61d987885a69ef96a0854917c97be089a8447487f3f25a04"
+
+[[documents]]
+slug = "note"
+markdown = "note.md"
+toml = "note.toml"
+markdown_checksum = "blake3:cfe76f6c00f2f0027f4d447da0384f6bdf2417a3d4f10280d2f565437924cc26"
+toml_checksum = "blake3:8dfbbb1061da6fac9dc287043ac11682ee89c1899c0581b5d81a9cc9bbdb6553"
+
+[[documents]]
+slug = "person"
+markdown = "person.md"
+toml = "person.toml"
+markdown_checksum = "blake3:f21add47a5e92cc898971553fd2262c91ec4237c3884ee54cb1670bd4846474c"
+toml_checksum = "blake3:fd4020bf690f654fcb9d4a92debf224741c731034539e3410b16b3555c32da9d"
+
+[[documents]]
+slug = "project"
+markdown = "project.md"
+toml = "project.toml"
+markdown_checksum = "blake3:44db474f85cf1b981c1205d08dcbc5a8164f3fce0b42d611904a9a77799cc4d0"
+toml_checksum = "blake3:234aa0a0c52d1aa0a6f75863ae74b58eb56e30794e29411a83914bec79bc3204"
+
+[[documents]]
+slug = "raw"
+markdown = "raw.md"
+toml = "raw.toml"
+markdown_checksum = "blake3:cad73a8044a75038af31856d96f4a7d00a2b818e778326de8f0020383c5199a7"
+toml_checksum = "blake3:92c2f323a0d8d7170c8685e4535c67c6f24a6aacb56f9371c7f65ffb6e668ec7"
+
+[[documents]]
+slug = "topic"
+markdown = "topic.md"
+toml = "topic.toml"
+markdown_checksum = "blake3:07a1568e600b3b63e2a17570dc9131fa3a0a4a9b415af2f767426b2919986946"
+toml_checksum = "blake3:8cd8565474b261803d896680a0b66979c67e12dd29f744e7b0ebe78b30de8656"
+
+[[documents]]
+slug = "type-definition"
+markdown = "type-definition.md"
+toml = "type-definition.toml"
+markdown_checksum = "blake3:7758081fc87e55f0df48a60d0fd4054ce14075c0e90815028b6913c9dd9f18a3"
+toml_checksum = "blake3:621faf973c9c5243cfe001ff5ce61909b46931dc8d45638a096854fd0a5ed439"

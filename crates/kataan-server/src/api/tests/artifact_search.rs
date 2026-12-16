@@ -200,9 +200,10 @@ async fn lazy_http_reindex_recovers_incompatible_cache_even_after_population_fai
         StatusCode::INTERNAL_SERVER_ERROR
     );
 
-    // The loaded snapshot still names the document, so fail during population,
-    // not before recovery opens SQLite. No old private snippets may return.
-    fs::remove_file(root.join("notes/public.md")).unwrap();
+    // Reindex now reloads the file list first, so deletion is a legitimate
+    // removal. Invalid UTF-8 keeps the document in that list but fails during
+    // population, after recovery opens SQLite. No private snippets may return.
+    fs::write(root.join("notes/public.md"), [0xff]).unwrap();
     let failed = request(app.clone(), "POST", "/api/search/reindex").await;
     assert_eq!(failed.status(), StatusCode::INTERNAL_SERVER_ERROR);
     let body = axum::body::to_bytes(failed.into_body(), usize::MAX)
@@ -217,6 +218,11 @@ async fn lazy_http_reindex_recovers_incompatible_cache_even_after_population_fai
         json_response(request(app.clone(), "GET", "/api/search/status").await).await;
     assert_eq!(status.item_count, 0);
     assert!(status.last_indexed_at.is_none());
+    let failure: serde_json::Value =
+        json_response(request(app.clone(), "GET", "/api/search/status").await).await;
+    assert_eq!(failure["state"], "failed");
+    assert_eq!(failure["reason"], "index_refresh_failed");
+    assert_eq!(failure["action"], "reindex");
 
     fs::write(root.join("notes/public.md"), "documenttoken").unwrap();
     // Damage it again to prove the successful HTTP path repairs the schema too.
@@ -230,6 +236,11 @@ async fn lazy_http_reindex_recovers_incompatible_cache_even_after_population_fai
             .status(),
         StatusCode::OK
     );
+    let recovered: serde_json::Value =
+        json_response(request(app.clone(), "GET", "/api/search/status").await).await;
+    assert_eq!(recovered["state"], "indexed");
+    assert!(recovered["reason"].is_null());
+    assert!(recovered["action"].is_null());
     for (token, count) in [("documenttoken", 1), ("privatetoken", 0)] {
         let response = request(app.clone(), "GET", &format!("/api/search?q={token}")).await;
         assert_eq!(response.status(), StatusCode::OK);

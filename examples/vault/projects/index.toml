@@ -1,4 +1,17 @@
+type = "project"
+markdown = "index.md"
 name = "Projects"
 description = "Active and historical efforts with goals, owners, and outcomes."
 default_type = "project"
-folder_checksum = "blake3:todo"
+folder_checksum = "blake3:f6cc69b10fed4a31103e68daecdb53373b9f024ebe0f0b60cd5a9f1fed0e4a59"
+
+# Notes can live next to the projects they describe as well as under notes/.
+[type_folders]
+note = "."
+
+[[documents]]
+slug = "release-window"
+markdown = "release-window.md"
+toml = "release-window.toml"
+markdown_checksum = "blake3:bf10ac0eaca399e16977bb4323ea9c2d92992a7702457ca7129e528294b08edb"
+toml_checksum = "blake3:d91de058ac7d2f088c9b88dd962c7200d2c9691ac6e1f568ad8c46b3d8088b2e"

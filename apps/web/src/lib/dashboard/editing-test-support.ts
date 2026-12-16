@@ -9,6 +9,7 @@ export function fixtureDocument(id: string, body = `body ${id}`, stamp = 'old') 
     {
       id,
       type_folder: 'notes',
+      revision: `revision-${stamp}`,
       markdown: body,
       html: `<p>${body}</p>`,
       metadata: {
