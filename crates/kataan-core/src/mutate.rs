@@ -48,20 +48,10 @@ pub struct NewDocument {
     /// Who is making the write, recorded as `created_by`.
     #[serde(default)]
     pub actor: Option<String>,
-    /// When the thing this document describes happened. RFC 3339, and only RFC
-    /// 3339: a calendar day (2026-08-29) or a moment (2026-08-29T12:00:00Z).
-    /// Validated on write, so a malformed value is rejected rather than stored.
+    /// Event date (YYYY-MM-DD) or RFC 3339 instant.
     #[serde(default)]
     pub occurred_at: Option<String>,
-    /// Extra top-level sidecar keys to write alongside the ones kataan defines.
-    /// Rejected if they collide with a reserved key (see [`RESERVED_KEYS`]).
-    ///
-    /// Spelled `fields` on the wire, which is what both surfaces already called
-    /// it and what the type's `[nodes.*]` schema describes.
-    ///
-    /// `toml::Value` has no `JsonSchema` impl, so the generated schema
-    /// describes these as free-form JSON — accurate, since kataan does not
-    /// constrain their shape here; the type's `[nodes.*]` schema does.
+    /// Custom sidecar keys per type schema. Reserved keys are rejected.
     #[serde(default, rename = "fields")]
     #[schemars(with = "BTreeMap<String, serde_json::Value>")]
     pub extra: BTreeMap<String, toml::Value>,

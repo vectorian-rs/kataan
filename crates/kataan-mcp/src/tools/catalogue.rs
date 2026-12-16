@@ -23,7 +23,7 @@ pub fn list() -> Value {
         ),
         tool(
             "documents",
-            "List by filters or batch-fetch ids. Use linked_to with direction and predicate to get matching neighbors directly. Returns summaries; include full for metadata or markdown for bodies. Set limit to page with offset; check total and missing. Without limit, too many matches is an error.",
+            "Filter documents or batch-fetch ids in order. For known links use linked_to. Check missing and total; page via limit and offset.",
             // Generated from `DocumentQuery` rather than written out here. The
             // hand-written copy carried thirteen property descriptions that had
             // to track the struct by hand, and had already drifted from it in
@@ -32,7 +32,7 @@ pub fn list() -> Value {
         ),
         tool(
             "list_folders",
-            "List root type-to-folder mappings, not all allowed locations. Types may also have patterns and local folder claims.",
+            "Root type mappings only; local claims and patterns may allow other locations.",
             schema_for::<super::args::NoArgs>(),
         ),
         tool(
@@ -42,28 +42,28 @@ pub fn list() -> Value {
         ),
         tool(
             "resolve_path",
-            "Resolve a filesystem path to a canonical document id. Accepts either file of a document pair (notes/x.md, notes/x.toml), a folder's index (resolves to the folder id), or the extensionless form. Use when you have a path from outside kataan and need an id for the other tools. Returns {id, folder, type_folder, is_folder_index} — the same shape the HTTP API returns.",
+            "Convert a Markdown, TOML or extensionless path to a canonical id. Folder indexes resolve to the folder id.",
             schema_for::<super::args::PathArgs>(),
         ),
         tool(
             "schema",
-            "Describe what a document of some kind must contain. Pass one of kataan's own kinds (document, folder-index, vault, type-definition, ontology, edge-predicate) or, more usefully, one of this vault's document types (person, project, ...) — that returns the type's `[nodes.*]` declaration: which fields are required, and what type each must be. The write boundary enforces exactly this, so checking here is how you avoid a rejected write.",
+            "Get field rules and a TOML template for a vault type or built-in kind.",
             schema_for::<super::args::SchemaArgs>(),
         ),
         tool(
             "ontology",
-            "Discover types, folder patterns, counts, fields and allowed relationships (not actual edges). Use for unfamiliar predicates; schema is smaller for one type. Folder-local type_folders claims are not listed. No need before routine reads.",
-            schema_for::<super::args::NoArgs>(),
+            "Allowed rules, not recorded edges. Choose summary, predicate or relationships_for. Omit all for the full model.",
+            schema_for::<super::args::OntologyArgs>(),
         ),
         tool("vault_info", "Return the vault configuration (index).", schema_for::<super::args::NoArgs>()),
         tool(
             "neighbors",
-            "What a document is connected to, grouped by predicate and hydrated with each neighbor's type/title/status. Incoming edges use the ontology's inverse predicate, so this answers questions `get_document` cannot, e.g. \"who works at this organization\". Prefer this over `subgraph` for a single document.",
+            "Connections of one id grouped by predicate. Incoming uses the inverse name if declared. For bodies use documents.",
             schema_for::<super::args::NeighborsArgs>(),
         ),
         tool(
             "subgraph",
-            "Export a graph, not a starting point for lookup. Each link uses its authored direction. Filter types to reduce nodes; predicates only reduce links. Use neighbors for one document.",
+            "Graph export. Prefer neighbors for one id or summary for counts. Types filter nodes; predicates filter links only.",
             schema_for::<super::args::SubgraphArgs>(),
         ),
         tool(
@@ -83,12 +83,12 @@ pub fn list() -> Value {
         ),
         tool(
             "remove_edge",
-            "Remove the edge source --predicate--> target. Not ontology-validated: an edge worth removing is often one the ontology now forbids, or whose target is gone. Removing an edge that is not there succeeds and changes nothing.",
+            "Remove an edge even if no longer allowed. Missing edges are a no-op.",
             schema_for::<super::args::EdgeArgs>(),
         ),
         tool(
             "replace_edges_for_predicate",
-            "Set the complete list of targets for one predicate on one source, replacing whatever was there. Every new target is ontology-validated. An empty list removes the predicate. Use this to correct a wrong edge in one write.",
+            "Replace all targets of a predicate on one source. Empty removes it. New edges must be allowed.",
             schema_for::<super::args::ReplaceEdgesArgs>(),
         ),
     ])
@@ -100,8 +100,11 @@ fn tool(name: &str, description: &str, input_schema: Value) -> Value {
 
 /// A tool's `inputSchema`, taken from the type the tool deserializes.
 ///
-/// One definition instead of two: the doc comments on the struct become the
-/// descriptions an agent reads, so a field cannot be added without one.
+/// Field doc comments become the descriptions an agent reads.
 fn schema_for<T: schemars::JsonSchema>() -> Value {
-    serde_json::to_value(schema_for!(T)).expect("schema serializes")
+    let mut schema = schema_for!(T);
+    // The tool already has a name and a description. Do not send the Rust
+    // type name and internal design notes too. Keep all field constraints.
+    schema.schema.metadata = None;
+    serde_json::to_value(schema).expect("schema serializes")
 }
