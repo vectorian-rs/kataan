@@ -3,6 +3,48 @@ use std::{fs, path::PathBuf};
 use super::*;
 
 #[test]
+fn large_loads_keep_id_order_skip_broken_leaves_and_report_broken_indexes() {
+    let root = unique_temp_dir();
+    let folder = root.join("projects");
+    fs::create_dir_all(&folder).unwrap();
+    write_root_index(&root);
+    for i in (0..200).rev() {
+        let stem = format!("p{i:03}");
+        fs::write(folder.join(format!("{stem}.md")), &stem).unwrap();
+        fs::write(
+            folder.join(format!("{stem}.toml")),
+            format!("type='project'\nmarkdown='{stem}.md'\n"),
+        )
+        .unwrap();
+    }
+    let vault = Vault::open(&root).unwrap();
+    fs::write(folder.join("p155.toml"), "[").unwrap();
+    let documents = vault.load_documents().unwrap();
+    let ids: Vec<_> = documents.iter().map(|record| record.id.as_str()).collect();
+    assert_eq!(
+        ids,
+        (0..200)
+            .filter(|i| *i != 155)
+            .map(|i| format!("projects/p{i:03}"))
+            .collect::<Vec<_>>()
+    );
+    for name in ["aaa", "zzz"] {
+        let sub = folder.join(name);
+        fs::create_dir(&sub).unwrap();
+        fs::write(sub.join("index.md"), name).unwrap();
+        fs::write(sub.join("index.toml"), "[").unwrap();
+    }
+    for name in ["aaa", "zzz"] {
+        let path = folder.join(name).join("index.toml");
+        assert!(
+            matches!(vault.load_documents(),Err(Error::TomlParse{path:failed,..}) if failed==path)
+        );
+        fs::remove_file(path).unwrap();
+    }
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
 fn loads_folder_index() {
     let root = unique_temp_dir();
     fs::create_dir_all(root.join("projects")).unwrap();

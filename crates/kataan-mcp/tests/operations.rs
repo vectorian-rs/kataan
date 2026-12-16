@@ -255,3 +255,54 @@ fn folder_files_are_bounded_and_confined_even_when_visibility_changes() {
         .iter()
         .any(|f| f == "notes/plain.txt"));
 }
+
+#[test]
+fn repeated_queries_track_external_edits_and_never_fall_back_after_load_errors() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().join("vault");
+    kataan_core::init::init_vault(&root, "Test").unwrap();
+    let mut writer = Session::new(&root, false);
+    let mut reader = Session::new(&root, true);
+    let query = json!({"ids":["notes/test"],"include":"markdown"});
+    let fetch = |s: &mut Session| s.call("documents", query.clone())["documents"].clone();
+    assert_eq!(fetch(&mut reader), json!([]));
+    writer.call(
+        "create_document",
+        json!({"type":"note","title":"Test","body":"old","aliases":["Before"]}),
+    );
+    assert_eq!(fetch(&mut reader)[0]["markdown"], "old");
+    fs::write(root.join("notes/test.md"), "new").unwrap();
+    assert_eq!(fetch(&mut reader)[0]["markdown"], "new");
+    let path = root.join("notes/test.toml");
+    let modified = path.metadata().unwrap().modified().unwrap();
+    let original = fs::read_to_string(&path).unwrap();
+    fs::write(&path, original.replace("Before", "Edited")).unwrap();
+    fs::File::options()
+        .write(true)
+        .open(&path)
+        .unwrap()
+        .set_modified(modified)
+        .unwrap();
+    assert_eq!(fetch(&mut reader)[0]["title"], "Edited");
+    let rules = root.join("ontology.toml");
+    let saved = fs::read(&rules).unwrap();
+    fs::write(&rules, "[").unwrap();
+    reader.refuse("documents", query.clone());
+    fs::write(&rules, saved).unwrap();
+    let ty = root.join("type/note.toml");
+    let definition = fs::read(&ty).unwrap();
+    fs::write(&ty, "[").unwrap();
+    reader.refuse("documents", query.clone());
+    fs::write(&ty, definition).unwrap();
+    assert_eq!(fetch(&mut reader)[0]["title"], "Edited");
+    fs::remove_file(&path).unwrap();
+    assert_eq!(fetch(&mut reader), json!([]));
+    fs::write(&path, original).unwrap();
+    assert_eq!(fetch(&mut reader)[0]["title"], "Before");
+    writer.call(
+        "update_document",
+        json!({"id":"notes/test","aliases":["Writer"]}),
+    );
+    assert_eq!(fetch(&mut reader)[0]["title"], "Writer");
+    assert_eq!(fetch(&mut writer), fetch(&mut reader));
+}
