@@ -611,7 +611,7 @@ A type may claim more than one location. `folders` is a list of vault-root-relat
 folders = ["presentations", "companies/*/decks/*"]
 ```
 
-A type may also extend another with `extends`. Edge endpoints, `documents` and `subgraph` accept subtypes; keyword `search` filters by exact type. A cycle in the chain is a validation error (`type-extends-cycle`).
+A type may also extend another with `extends`. Edge endpoints and `subgraph` accept subtypes. By default `documents` includes subtypes and keyword `search` is exact. HTTP and MCP clients can override either with `include_subtypes` and a declared `type`. A cycle in the chain is a validation error (`type-extends-cycle`).
 
 Types do not have to be declared at the root. A folder's `index.toml` may carry its own `[type_folders]` table, whose keys are type names and whose values are patterns relative to **the declaring folder** (`"."` means that folder and its descendants). The declaration is additive for that subtree and invisible outside it, which is how the ontology grows at depth without the root config gaining an entry for every tree in the vault. A declaration that resolves outside its own subtree is rejected (`type-scope-escapes`), on the same reasoning as `type_folders` at the root: vaults are shared as git repositories, so these values are untrusted.
 

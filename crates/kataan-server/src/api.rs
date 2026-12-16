@@ -336,9 +336,18 @@ pub async fn search(
     Query(query): Query<kataan_search::SearchQuery>,
 ) -> Result<Json<kataan_search::SearchResponse>, ApiError> {
     // SQLite is a blocking API however small the query.
-    blocking(move || state.search.search(&query).map_err(ApiError::from))
-        .await
-        .map(Json)
+    blocking(move || {
+        let loaded = read_loaded_vault(&state)?;
+        state
+            .search
+            .search_with_types(&query, Some(&loaded.type_registry))
+            .map_err(|error| match error.downcast::<kataan_core::Error>() {
+                Ok(core) => core_error(core),
+                Err(other) => ApiError::from(other),
+            })
+    })
+    .await
+    .map(Json)
 }
 
 pub async fn search_status(

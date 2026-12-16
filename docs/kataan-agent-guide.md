@@ -95,7 +95,7 @@ GET  /api/file?path=<vault-relative-file-path>
 GET  /api/file/highlight?path=<vault-relative-file-path>&theme=<theme>
 GET  /api/file/raw?path=<vault-relative-file-path>
 GET  /api/resolve-path?path=<vault-relative-or-absolute-path>
-GET  /api/documents?type=&status=&labels=&ids=&path_prefix=&linked_to=&predicate=&direction=&after=&before=&order=&desc=&include=&limit=&offset=
+GET  /api/documents?type=&include_subtypes=&status=&labels=&ids=&path_prefix=&linked_to=&predicate=&direction=&after=&before=&order=&desc=&include=&limit=&offset=
      # `ids` and `labels` take a comma-separated list here and a JSON array over
      # MCP; both surfaces deserialize the same query type, so nothing else differs.
 GET  /api/graph/neighbors?id=<canonical-id>&predicate=<predicate>&direction=out|in|both
@@ -113,7 +113,7 @@ File previews are size-limited: `/api/file` and `/api/file/highlight` serve text
 Keyword full-text search:
 
 ```txt
-GET  /api/search?q=<query>&kind=&type=&status=&facet=&path_prefix=&limit=&offset=
+GET  /api/search?q=<query>&kind=&type=&include_subtypes=&status=&facet=&path_prefix=&limit=&offset=
 GET  /api/search/status
 POST /api/search/reindex
 ```
@@ -206,7 +206,14 @@ Two things worth knowing about `update_document`:
 
 Choosing a read tool:
 
-- `documents` includes subtypes. `search` filters by exact type and can return
+- By default `documents` includes subtypes and `search` is exact. On HTTP and MCP,
+  set `include_subtypes` with a declared `type` on either operation: `true` for
+  that type and all descendants, `false` for only that type. For example,
+  `search({"type":"presentation","include_subtypes":true,"limit":5})`
+  includes decks if the vault declares that inheritance, regardless of folder.
+- Summaries use the first alias or the humanized final ID segment, not a
+  label. Keyword hits prefer a Markdown heading. Cite IDs, not titles.
+- `search` can return
   folders and text files as well as ordinary documents. A folder index can be
   a real entity. A file hit has a path, not an ID; use authorized file access
   or the HTTP file endpoint, not `get_document`.

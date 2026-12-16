@@ -16,9 +16,13 @@ pub struct SearchQuery {
     pub q: Option<String>,
     /// document, folder or file. Folder indexes can represent entities. Files have paths, not ids.
     pub kind: Option<String>,
-    /// Exact type only; documents includes subtypes.
+    /// Document type; exact by default.
     #[serde(rename = "type")]
     pub type_filter: Option<String>,
+    /// With type: true also matches descendants.
+    #[serde(default, deserialize_with = "kataan_core::wire::present_or_absent")]
+    #[schemars(with = "bool")]
+    pub include_subtypes: Option<bool>,
     /// Restrict to a status.
     pub status: Option<String>,
     /// Restrict to a facet.
@@ -334,7 +338,15 @@ impl SearchIndex {
     }
 
     pub fn search(&self, query: &SearchQuery) -> Result<SearchResponse> {
-        let (page, facets) = self.search_inner(query, true)?;
+        self.search_with_types(query, None)
+    }
+
+    pub fn search_with_types(
+        &self,
+        query: &SearchQuery,
+        registry: Option<&kataan_core::types::TypeRegistry>,
+    ) -> Result<SearchResponse> {
+        let (page, facets) = self.search_inner(query, true, registry)?;
         Ok(SearchResponse {
             query: page.query,
             mode: page.mode,
@@ -344,13 +356,23 @@ impl SearchIndex {
     }
 
     pub fn search_compact(&self, query: &SearchQuery) -> Result<SearchPage> {
-        self.search_inner(query, false).map(|(page, _)| page)
+        self.search_compact_with_types(query, None)
+    }
+
+    pub fn search_compact_with_types(
+        &self,
+        query: &SearchQuery,
+        registry: Option<&kataan_core::types::TypeRegistry>,
+    ) -> Result<SearchPage> {
+        self.search_inner(query, false, registry)
+            .map(|(page, _)| page)
     }
 
     fn search_inner(
         &self,
         query: &SearchQuery,
         count_facets: bool,
+        registry: Option<&kataan_core::types::TypeRegistry>,
     ) -> Result<(SearchPage, Vec<SearchFacetCount>)> {
         let connection = self.connect()?;
         let raw_query = query.q.as_deref().unwrap_or_default().trim().to_owned();
@@ -360,7 +382,7 @@ impl SearchIndex {
         // reads a negative OFFSET as 0 — so a client with an arithmetic bug
         // silently re-reads the first page forever.
         let offset = query.offset.unwrap_or(0).min(i64::MAX as usize);
-        let filters = SearchFilters::from_query(query);
+        let filters = SearchFilters::from_query(query, registry)?;
 
         let rows = match (&fts_query, raw_query.is_empty()) {
             (Some(fts_query), _) => search_fts(&connection, fts_query, &filters, limit, offset)?,

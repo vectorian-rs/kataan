@@ -12,7 +12,7 @@ import tempfile
 import time
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
-from urllib.request import Request, urlopen
+from urllib.request import ProxyHandler, Request, build_opener
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -47,6 +47,32 @@ def fixture(vault):
     write("notes/delta-trial", "note", "No heading")
     write("notes/trial-folder/index", "note", "Folder", labels=["decision"])
 
+    with (vault / "kataan.toml").open("a") as f:
+        f.write('\ncompany = "companies"\ncollection = "presentations"\n')
+    for kind, folder, parent in [
+        ("company", "companies", None),
+        ("collection", "presentations", None),
+        ("presentation", "presentations", None),
+        ("deck", "companies/*/decks/*", "presentation"),
+        ("pitch", "companies/*/pitches", "deck"),
+    ]:
+        write(
+            "type/" + kind,
+            "type-definition",
+            kind,
+            name=kind,
+            folder=folder,
+            **({"extends": parent} if parent else {}),
+        )
+    write("presentations/index", "collection", "Slides", '[type_folders]\npresentation = "."\n')
+    write("presentations/update", "presentation", "Orbit", labels=["slides"])
+    write("companies/index", "company", "Companies")
+    write("companies/atlas/index", "company", "Company", labels=["slides"])  # distractor
+    write("companies/atlas/decks/index", "company", "Slides")
+    write("companies/atlas/decks/demo/index", "deck", "Orbit lunar", labels=["slides", "deck"])
+    write("companies/atlas/pitches/index", "company", "Slides", '[type_folders]\npitch = "."\n')
+    write("companies/atlas/pitches/demo", "pitch", "Orbit", labels=["slides", "pitch"])
+
 
 def rebuild(vault, binaries):
     subprocess.run([binaries / "kataan-cli", "rebuild-indexes", vault], check=True)
@@ -59,6 +85,7 @@ def running(vault, binaries, *, read_only=True):
         sock.bind(("127.0.0.1", 0))
         bind = "127.0.0.1:" + str(sock.getsockname()[1])
     children = []
+    local = build_opener(ProxyHandler({}))
 
     def launch(binary, *extra):
         proc = subprocess.Popen(
@@ -80,7 +107,7 @@ def running(vault, binaries, *, read_only=True):
             headers={"Content-Type": "application/json"},
             data=json.dumps(body).encode() if body is not None else None,
         )
-        with urlopen(req, timeout=10) as response:
+        with local.open(req, timeout=10) as response:
             return json.load(response)
 
     def rpc(method, **params):
@@ -140,6 +167,64 @@ def names(http, mcp):
     assert any(c["name"] == "Trial Folder" for c in http("folders/notes")["folders"])
 
 
+def subtypes(http, mcp, tools):
+    p = "presentations/update"
+    d = "companies/atlas/decks/demo"
+    k = "companies/atlas/pitches/demo"
+    for op, filters, exact, inclusive in [
+        ("documents", dict(type="presentation"), {p}, {p, d, k}),
+        ("search", dict(type="presentation"), {p}, {p, d, k}),
+        ("search", dict(type="presentation", q="orbit"), {p}, {p, d, k}),
+        ("search", dict(type="presentation", q="lunar"), set(), {d}),
+        ("search", dict(type="deck", q="orbit"), {d}, {d, k}),
+        ("search", dict(type="pitch", q="orbit"), {k}, {k}),
+        ("search", dict(type="presentation", kind="folder"), set(), {d}),
+    ]:
+        for selector in (None, True, False):
+            args = filters.copy()
+            if selector is not None:
+                args["include_subtypes"] = selector
+            include = selector if selector is not None else op == "documents"
+            expected = inclusive if include else exact
+            rows = "documents" if op == "documents" else "results"
+            seen = []
+            for offset in range(len(expected) + 1):
+                page = dict(args, limit=1, offset=offset)
+                full = http(op, **page)
+                if op == "search":
+                    assert full == mcp(op, compact=False, **page)
+                    facets = {f["facet"]: f["count"] for f in full.pop("facets")}
+                    assert facets.get("slides", 0) == len(expected) and ("pitch" in facets) == (
+                        k in expected
+                    )
+                else:
+                    assert full["total"] == len(expected)
+                assert full == mcp(op, **page)
+                seen.extend(r["id"] for r in full[rows])
+                assert len(full[rows]) == int(offset < len(expected))
+            assert set(seen) == expected, (args, seen)
+            assert seen == [r["id"] for r in http(op, **args)[rows]]
+    for op in ("documents", "search"):
+        schema = next(t["inputSchema"] for t in tools if t["name"] == op)
+        assert schema["properties"]["include_subtypes"]["type"] == "boolean"
+        for bad in [
+            dict(type="unknown", include_subtypes=True),
+            dict(include_subtypes=False),
+            dict(type="deck", include_subtypes="maybe"),
+            dict(type="", include_subtypes=True),
+            dict(type="deck", include_subtypes=None),
+        ]:
+            for call in http, mcp:
+                try:
+                    call(op, **bad)
+                except HTTPError as error:
+                    assert error.code == 400, (bad, error)
+                except ValueError:
+                    assert call is mcp
+                else:
+                    raise AssertionError((op, bad))
+
+
 def run(tmp, args):
     vault = tmp / "vault"
     fixture(vault)
@@ -151,16 +236,42 @@ def run(tmp, args):
                 assert call("search", q="beta")["results"][0]["title"] == "decision"
     before = {p: p.read_bytes() for p in vault.rglob("*") if p.is_file()}
     with running(vault, args.bin) as (http, mcp, tools):
+        if args.previous:
+            assert http("search/status")["state"] == "unverified"
+            assert http("search", q="beta")["results"][0]["title"] == "decision"
         http("search/reindex", "POST")
         names(http, mcp)
+        subtypes(http, mcp, tools)
     with running(vault, args.bin) as (http, mcp, tools):
         names(http, mcp)  # Warm HTTP database, rebuilt MCP database.
+        subtypes(http, mcp, tools)
     assert before == {p: p.read_bytes() for p in vault.rglob("*") if p.is_file()}
     with running(vault, args.bin, read_only=False) as (http, mcp, _):
+        mcp("update_document", id="notes/beta-trial", body="# Temporary Title")
+        assert mcp("search", q="beta")["results"][0]["title"] == "Temporary Title"
         mcp("update_document", id="notes/beta-trial", body="No heading either.")
         assert mcp("search", q="beta")["results"][0]["title"] == "Beta Trial"
         http("documents/notes/beta-trial", "PATCH", {"body": "# Edited Title"})
         assert http("search", q="beta")["results"][0]["title"] == "Edited Title"
+
+    # Moving the parent leaves placement untouched. Refresh the same cache.
+    pitch = vault / "type/pitch.toml"
+    pitch.write_text(pitch.read_text().replace('extends = "deck"', 'extends = "note"'))
+    rebuild(vault, args.bin)
+    with running(vault, args.bin) as (http, mcp, _):
+        http("search/reindex", "POST")
+        for call in http, mcp:
+            for op, key in [("documents", "documents"), ("search", "results")]:
+                result = call(op, type="presentation", include_subtypes=True)
+                assert {r["id"] for r in result[key]} == {
+                    "presentations/update",
+                    "companies/atlas/decks/demo",
+                }
+    pitch.write_text(pitch.read_text().replace('extends = "note"', 'extends = "pitch"'))
+    check = subprocess.run(
+        [args.bin / "kataan-cli", "validate", vault, "--json"], capture_output=True
+    )
+    assert check.returncode and b"type-extends-cycle" in check.stdout
 
 
 if __name__ == "__main__":

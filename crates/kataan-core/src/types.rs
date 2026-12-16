@@ -133,6 +133,32 @@ impl TypeRegistry {
         name == ancestor || self.ancestry(name).contains(&ancestor)
     }
 
+    /// Explicit lookup modes require a declared type. Omitted modes retain
+    /// legacy callers' treatment of unknown types and untyped listings.
+    pub fn lookup_types<'a>(
+        &'a self,
+        kind: Option<&'a str>,
+        include: bool,
+    ) -> Result<BTreeSet<&'a str>> {
+        let kind = kind
+            .filter(|name| !name.trim().is_empty())
+            .ok_or_else(|| Error::InvalidRequest("include_subtypes requires type".into()))?;
+        if !self.contains(kind) {
+            return Err(Error::InvalidRequest(format!(
+                "unknown document type `{kind}`"
+            )));
+        }
+        if !include {
+            return Ok(BTreeSet::from([kind]));
+        }
+        Ok(self
+            .definitions
+            .keys()
+            .map(String::as_str)
+            .filter(|name| self.is_a(name, kind))
+            .collect())
+    }
+
     /// Type names whose `extends` chain re-enters itself.
     pub fn extends_cycles(&self) -> Vec<&str> {
         self.definitions

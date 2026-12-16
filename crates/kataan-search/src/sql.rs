@@ -144,10 +144,10 @@ impl SearchRow {
     }
 }
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug)]
 pub(crate) struct SearchFilters<'a> {
     pub(crate) kind: Option<&'a str>,
-    pub(crate) type_filter: Option<&'a str>,
+    pub(crate) types: Option<String>,
     pub(crate) status: Option<&'a str>,
     pub(crate) facet: Option<&'a str>,
     pub(crate) path_prefix: Option<&'a str>,
@@ -163,30 +163,47 @@ impl<'a> SearchFilters<'a> {
     pub(crate) fn params(&self) -> Vec<(&'static str, &dyn rusqlite::ToSql)> {
         vec![
             (":kind", &self.kind),
-            (":type_filter", &self.type_filter),
+            (":types", &self.types),
             (":status", &self.status),
             (":facet", &self.facet),
             (":path_prefix", &self.path_prefix),
         ]
     }
 
-    pub(crate) fn from_query(query: &'a SearchQuery) -> Self {
-        Self {
+    pub(crate) fn from_query(
+        query: &'a SearchQuery,
+        registry: Option<&kataan_core::types::TypeRegistry>,
+    ) -> Result<Self> {
+        // Bind a single JSON array, not SQL fragments or one placeholder per
+        // descendant. The same predicate runs before both paging and counts.
+        let kind = query.type_filter.as_deref();
+        let types = match query.include_subtypes {
+            Some(include) => {
+                let registry = registry.context("include_subtypes requires a type registry")?;
+                Some(serde_json::to_string(
+                    &registry.lookup_types(kind, include)?,
+                )?)
+            }
+            None => blank_as_none(kind)
+                .map(|name| serde_json::to_string(&[name]))
+                .transpose()?,
+        };
+        Ok(Self {
             kind: blank_as_none(query.kind.as_deref()),
-            type_filter: blank_as_none(query.type_filter.as_deref()),
+            types,
             status: blank_as_none(query.status.as_deref()),
             facet: blank_as_none(query.facet.as_deref()),
             path_prefix: query
                 .path_prefix
                 .as_deref()
                 .map(kataan_core::wire::path_prefix),
-        }
+        })
     }
 }
 
 pub(crate) const SEARCH_FILTER_SQL: &str = "\
            AND (:kind IS NULL OR i.kind = :kind)
-           AND (:type_filter IS NULL OR i.type = :type_filter)
+           AND (:types IS NULL OR i.type IN (SELECT value FROM json_each(:types)))
            AND (:status IS NULL OR i.status = :status)
            AND (:facet IS NULL OR EXISTS (
              SELECT 1 FROM search_facets sf

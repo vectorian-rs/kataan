@@ -1,7 +1,12 @@
-# Lookup compatibility cases (proposed)
+# Lookup compatibility cases
 
-These are acceptance cases for a future implementation, not a description of
-the current API. No migration of vault files is required.
+Run `mise run check-lookup` (Python 3.10+). The same regression suite runs in
+`mise run check`. It uses ephemeral loopback ports, temporary vault and cache
+directories, and real MCP and HTTP binaries. To exercise a cache upgrade as
+well, run `python3 -B eval/retrieval/lookup.py --previous /path/to/old/bin-dir`
+after building. No migration of vault files is required. Refresh search after
+upgrading: old cached titles remain until reindexed. Title-sorted results and
+keyword scores can move when indexed titles change; IDs do not.
 
 ## Names and evidence
 
@@ -41,7 +46,7 @@ All contain the word “orbit”; only D and N contain “lunar”.
 | Search pitch for orbit | K | K |
 | Search presentation, folders only | empty | D |
 
-Proposed option: **include_subtypes** (boolean). With no option preserve
+HTTP and MCP option: **include_subtypes** (boolean). With no option preserve
 existing defaults: structured document lists include subtypes and keyword
 search is exact. Require a type when a flag is supplied. Validate the same
 way on HTTP and MCP; reject malformed booleans. Do not silently broaden
