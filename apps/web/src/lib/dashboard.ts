@@ -13,6 +13,7 @@ import {
   getFolder,
   getHighlightedFile,
   getFolders,
+  getHealth,
   getVault,
   rebuildIndexes,
   reindexSearch,
@@ -78,6 +79,7 @@ import {
 import { advanceListOrder, renderListOrderButton } from './dashboard/list-order';
 import {
   beginEditing,
+  setReadOnly,
   cancelEditing,
   isEditing,
   saveEditing,
@@ -268,13 +270,20 @@ validateButton.addEventListener('click', async () => {
   });
 });
 
+// Keep a search-only button search-only even if the API restarts writable.
+let searchOnly = true;
 rebuildButton.addEventListener('click', async () => {
   await runAction(async () => {
-    setSearchStatusMessage('Rebuilding vault and search index…');
-    await rebuildIndexes();
-    await loadFolders();
-    await reindexSearch();
-    await refreshSearchStatus();
+    setSearchStatusMessage(
+      searchOnly ? 'Reindexing search…' : 'Rebuilding vault and search index…',
+    );
+    try {
+      if (!searchOnly) await rebuildIndexes();
+      await reindexSearch();
+      await loadFolders();
+    } finally {
+      await refreshSearchStatus();
+    }
     if (searchInput.value.trim()) {
       await runSearch(searchInput.value, searchActions);
     }
@@ -355,7 +364,10 @@ await runAction(
 );
 
 async function loadVault() {
-  const vault = await getVault();
+  const [vault, health] = await Promise.all([getVault(), getHealth()]);
+  setReadOnly(health.read_only);
+  searchOnly = health.read_only;
+  if (searchOnly) rebuildButton.textContent = 'Reindex search';
   vaultSummary.replaceChildren();
 
   const product = document.createElement('span');
@@ -372,7 +384,7 @@ async function loadVault() {
 
   const schema = document.createElement('span');
   schema.className = 'vault-schema';
-  schema.textContent = `schema ${vault.schema_version}`;
+  schema.textContent = `schema ${vault.schema_version}${health.read_only ? ' · read-only' : ''}`;
 
   vaultSummary.append(titleLine, schema);
 }

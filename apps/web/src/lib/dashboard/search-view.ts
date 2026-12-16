@@ -1,11 +1,18 @@
 import { type SearchResponse, type SearchStatus } from '../api';
 
 import { emptyListNote, listSection, renderPill } from './dom';
-import { documentsEl, folderTitle, searchStatusEl } from './elements';
+import { documentsEl, folderTitle, rebuildButton, searchStatusEl } from './elements';
 
 export function renderSearchStatus(status: SearchStatus) {
-  if (!status.exists || status.item_count === 0) {
-    searchStatusEl.textContent = 'Search index not built. Use Rebuild.';
+  const warning = {
+    failed: 'Search refresh failed.',
+    stale: 'Vault changed. Results may be stale.',
+    unverified: 'Existing search index not verified.',
+    missing: 'Search index not built.',
+    indexed: '',
+  }[status.state];
+  if (warning) {
+    searchStatusEl.textContent = `${warning} Use ${rebuildButton.textContent?.trim()}.`;
     return;
   }
 
@@ -25,7 +32,7 @@ export function renderMissingSearchIndex(query: string) {
   folderTitle.textContent = 'Search';
   documentsEl.className = 'search-results-panel';
   const message = emptyListNote(
-    `Use Rebuild to build the search index before searching for “${query}”.`,
+    `Use ${rebuildButton.textContent?.trim()} to build the search index before searching for “${query}”.`,
   );
   documentsEl.replaceChildren(listSection('Search index required', [message]));
 }

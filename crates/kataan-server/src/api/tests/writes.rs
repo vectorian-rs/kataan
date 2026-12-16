@@ -197,6 +197,47 @@ async fn the_http_api_can_create_update_and_link_documents() {
     fs::remove_dir_all(root).unwrap();
 }
 
+#[tokio::test]
+async fn stale_and_misspelt_preconditions_cannot_overwrite_external_edits() {
+    let root = test_vault();
+    let app = test_app(&root);
+    let created: serde_json::Value = json_response(
+        json_request(
+            app.clone(),
+            "POST",
+            "/api/documents",
+            serde_json::json!({"type":"note","title":"Outside","body":"old"}),
+        )
+        .await,
+    )
+    .await;
+    assert_eq!(created["id"], "notes/outside");
+    let url = "/api/documents/notes/outside";
+    let read: serde_json::Value = json_response(request(app.clone(), "GET", url).await).await;
+    let path = root.join("notes/outside.md");
+    fs::write(&path, "from disk").unwrap();
+    kataan_core::rebuild::rebuild_indexes(&root).unwrap();
+    for (name, status) in [
+        ("expected_revision", StatusCode::CONFLICT),
+        ("expected_update_at", StatusCode::UNPROCESSABLE_ENTITY),
+    ] {
+        let edit = serde_json::json!({(name):read["revision"],"body":"stale"});
+        assert_eq!(
+            json_request(app.clone(), "PATCH", url, edit).await.status(),
+            status
+        );
+        assert_eq!(fs::read_to_string(&path).unwrap(), "from disk");
+    }
+    let fresh: serde_json::Value = json_response(request(test_app(&root), "GET", url).await).await;
+    assert_ne!(fresh["revision"], read["revision"]);
+    let edit = serde_json::json!({"expected_revision":fresh["revision"],"body":"merged"});
+    assert_eq!(
+        json_request(app, "PATCH", url, edit).await.status(),
+        StatusCode::OK
+    );
+    fs::remove_dir_all(root).unwrap();
+}
+
 /// A write rejected by the vault's rules is the caller's mistake. It must not
 /// surface as a 500, or a client cannot tell "you asked for something illegal"
 /// from "the server broke".

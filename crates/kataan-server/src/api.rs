@@ -3,7 +3,7 @@ use axum::{
     http::HeaderMap,
     http::{header, HeaderValue, StatusCode},
     response::IntoResponse,
-    routing::{delete, get, patch, post, put},
+    routing::{get, patch, post},
     Json, Router,
 };
 use schemars::JsonSchema;
@@ -21,6 +21,8 @@ pub use write::{add_edge, create_document, remove_edge, replace_edges, update_do
 pub struct HealthResponse {
     pub ok: bool,
     pub loaded: bool,
+    pub read_only: bool,
+    pub last_validation_ok: Option<bool>,
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
@@ -84,6 +86,7 @@ pub struct FolderFileResponse {
 
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct DocumentResponse {
+    pub revision: String,
     pub id: String,
     pub type_folder: String,
     pub metadata: kataan_core::document::DocumentMetadata,
@@ -129,6 +132,7 @@ pub struct HighlightResponse {
 }
 
 #[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct PathQuery {
     pub path: String,
 }
@@ -141,11 +145,13 @@ pub struct ValidateResponse {
 
 /// Just the theme, for routes that take their id from the path.
 #[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct ThemeQuery {
     pub theme: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct NeighborsQuery {
     pub id: String,
     pub predicate: Option<String>,
@@ -156,6 +162,7 @@ pub struct NeighborsQuery {
 /// `types` and `predicates` accept comma-separated lists; absent or empty means
 /// no filter on that axis.
 #[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct SubgraphQuery {
     #[serde(default)]
     pub types: kataan_core::wire::Csv,
@@ -166,6 +173,7 @@ pub struct SubgraphQuery {
 }
 
 #[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct FileQuery {
     pub path: String,
     pub theme: Option<String>,
@@ -212,6 +220,27 @@ fn reject_cross_site(headers: &HeaderMap) -> Result<(), ApiError> {
     Ok(())
 }
 
+// Gate the routes before extraction: a malformed write is still a write.
+// Validation and the derived search cache do not modify vault files.
+fn vault_writes(read_only: bool) -> Router<AppState> {
+    let routes = Router::new()
+        .route("/documents", post(create_document))
+        .route("/documents/*id", patch(update_document))
+        .route(
+            "/edges",
+            post(add_edge).delete(remove_edge).put(replace_edges),
+        )
+        .route("/rebuild-indexes", post(rebuild_indexes));
+    if !read_only {
+        return routes;
+    }
+    routes.route_layer(axum::middleware::from_fn(
+        |_: axum::extract::Request, _: axum::middleware::Next| async {
+            ApiError::forbidden("vault is read-only")
+        },
+    ))
+}
+
 pub fn router(state: AppState) -> Router {
     // The API owns the `/api` prefix in one place; unknown `/api/*` paths get a
     // 404 from this nested router rather than falling through to the UI shell.
@@ -234,13 +263,8 @@ pub fn router(state: AppState) -> Router {
         .route("/ontology", get(ontology))
         .route("/folders/*folder", get(folder))
         .route("/documents/*id", get(document))
-        .route("/documents", post(create_document))
-        .route("/documents/*id", patch(update_document))
-        .route("/edges", post(add_edge))
-        .route("/edges", delete(remove_edge))
-        .route("/edges", put(replace_edges))
         .route("/validate", post(validate))
-        .route("/rebuild-indexes", post(rebuild_indexes))
+        .merge(vault_writes(state.read_only))
         // Own the miss: an unknown /api/* path is a 404, not the SPA shell that
         // the outer fallback would otherwise serve (axum propagates it here).
         .fallback(|| async { StatusCode::NOT_FOUND });
@@ -289,7 +313,13 @@ where
 
 pub async fn health(State(state): State<AppState>) -> Json<HealthResponse> {
     let loaded = state.vault.read().is_ok();
-    Json(HealthResponse { ok: true, loaded })
+    let last_validation_ok = state.last_validation_ok.read().ok().and_then(|v| *v);
+    Json(HealthResponse {
+        ok: true,
+        loaded,
+        read_only: state.read_only,
+        last_validation_ok,
+    })
 }
 
 pub async fn watch_status(State(state): State<AppState>) -> Json<WatchStatus> {
@@ -313,10 +343,11 @@ pub async fn search(
 
 pub async fn search_status(
     State(state): State<AppState>,
-) -> Result<Json<kataan_search::SearchStatus>, ApiError> {
+) -> Result<Json<crate::freshness::SearchStatus>, ApiError> {
     blocking(move || {
-        kataan_search::SearchIndex::status_for_vault(state.vault_path.as_ref())
-            .map_err(ApiError::from)
+        let index = kataan_search::SearchIndex::status_for_vault(state.vault_path.as_ref())
+            .map_err(ApiError::from)?;
+        Ok(state.freshness.status(index))
     })
     .await
     .map(Json)
@@ -333,8 +364,14 @@ pub async fn search_reindex(
     // document stays unsearchable until something writes again.
     blocking(move || {
         let _writer = state.lock_writes();
-        let loaded = read_loaded_vault(&state)?;
-        state.search.reindex_loaded(&loaded).map_err(ApiError::from)
+        // Do not republish stale metadata if this request beats the watcher.
+        let result = (|| {
+            state.reload().map_err(core_error)?;
+            let loaded = read_loaded_vault(&state)?;
+            state.search.reindex_loaded(&loaded).map_err(ApiError::from)
+        })();
+        state.freshness.rebuilt(result.is_ok());
+        result
     })
     .await
     .map(Json)
@@ -544,6 +581,7 @@ pub async fn validate(
         let report =
             kataan_core::validate::validate(state.vault_path.as_ref()).map_err(core_error)?;
         let ok = report.is_ok();
+        if let Ok(mut last) = state.last_validation_ok.write() { *last = Some(ok); }
         let diagnostics = report
             .diagnostics
             .iter()
@@ -576,6 +614,7 @@ pub async fn rebuild_indexes(
     // then overwritten by this rebuild's older reconstruction of the sidecar.
     blocking(move || {
         let _writer = state.lock_writes();
+        state.freshness.changed();
         kataan_core::rebuild::rebuild_indexes(state.vault_path.as_ref()).map_err(core_error)?;
         state.reload().map_err(core_error)?;
         info!(vault = %state.vault_path.display(), "reloaded vault after rebuild");

@@ -16,18 +16,19 @@ use kataan_core::{
     schema::schema_response,
     vault::{LoadedVault, Vault},
 };
-use kataan_search::{SearchIndex, SearchQuery};
+use kataan_search::SearchIndex;
 
 mod args;
 mod catalogue;
+mod model;
 
 pub use catalogue::list;
 
 use args::*;
 
 /// Serialize a tool's result. Every read returns JSON, never HTML.
-fn to_pretty<T: serde::Serialize>(value: &T) -> Result<String> {
-    serde_json::to_string_pretty(value).context("failed to serialize response")
+fn to_json<T: serde::Serialize>(value: &T) -> Result<String> {
+    serde_json::to_string(value).context("failed to serialize response")
 }
 
 /// Deserialize a tool's whole argument object, naming the tool if it fails.
@@ -65,9 +66,8 @@ fn refresh_search_for(vault: &Path, changed: &kataan_core::id::CanonicalId) -> R
 }
 
 /// Rebuild the FTS index from the current vault state.
-pub fn reindex_search(vault: &Path) -> Result<()> {
-    let loaded = LoadedVault::load(vault)?;
-    SearchIndex::open_default(vault)?.reindex_loaded(&loaded)?;
+pub fn reindex_search(loaded: &LoadedVault) -> Result<()> {
+    SearchIndex::open_default(&loaded.root)?.reindex_loaded(loaded)?;
     Ok(())
 }
 
@@ -77,14 +77,20 @@ pub fn call(vault: &Path, name: &str, args: &Value) -> Result<String> {
         "search" => search(vault, args),
         "get_document" => get_document(vault, args),
         "documents" => documents(vault, args),
-        "list_folders" => list_folders(vault),
+        "list_folders" => {
+            parse_args::<NoArgs>(name, args)?;
+            list_folders(vault)
+        }
         "get_folder" => get_folder(vault, args),
         "resolve_path" => resolve_path(vault, args),
         "schema" => schema(vault, args),
-        "ontology" => ontology(vault),
-        "vault_info" => vault_info(vault),
+        "ontology" => model::ontology(vault, args),
+        "vault_info" => {
+            parse_args::<NoArgs>(name, args)?;
+            vault_info(vault)
+        }
         "neighbors" => neighbors(vault, args),
-        "subgraph" => subgraph(vault, args),
+        "subgraph" => model::subgraph(vault, args),
         "create_document" => create_document(vault, args),
         "update_document" => update_document(vault, args),
         "add_edge" => add_edge(vault, args),
@@ -95,16 +101,21 @@ pub fn call(vault: &Path, name: &str, args: &Value) -> Result<String> {
 }
 
 fn search(vault: &Path, args: &Value) -> Result<String> {
-    let query: SearchQuery = parse_args("search", args)?;
-    let response = SearchIndex::open_default(vault)?.search(&query)?;
-    to_pretty(&response)
+    let SearchArgs { query, compact } = parse_args("search", args)?;
+    let index = SearchIndex::open_default(vault)?;
+    if compact {
+        to_json(&index.search_compact(&query)?)
+    } else {
+        to_json(&index.search(&query)?)
+    }
 }
 
 fn get_document(vault: &Path, args: &Value) -> Result<String> {
     let id = canonical("id", &parse_args::<IdArgs>("get_document", args)?.id)?;
     let document = Vault::open(vault)?.load_document(&id)?;
-    to_pretty(&json!({
+    to_json(&json!({
         "id": document.id.as_str(),
+        "revision": document.revision,
         "metadata": document.metadata,
         "markdown": document.markdown,
         "ancestors": document.ancestors,
@@ -118,17 +129,25 @@ fn documents(vault: &Path, args: &Value) -> Result<String> {
     // step with `DocumentQuery` by hand, and had already fallen out of step.
     let query: kataan_core::query::DocumentQuery = parse_args("documents", args)?;
     let loaded = LoadedVault::load(vault)?;
-    to_pretty(&kataan_core::query::documents(&loaded, &query)?)
+    to_json(&kataan_core::query::documents(&loaded, &query)?)
 }
 
 fn list_folders(vault: &Path) -> Result<String> {
     let vault = Vault::open(vault)?;
-    to_pretty(&json!({ "type_folders": vault.index.type_folders }))
+    to_json(&json!({ "type_folders": vault.index.type_folders }))
 }
 
 fn get_folder(vault: &Path, args: &Value) -> Result<String> {
     let id = canonical("id", &parse_args::<IdArgs>("get_folder", args)?.id)?;
     let loaded = LoadedVault::load(vault)?;
+    let ignore = kataan_core::ignore::VaultIgnore::load(vault)?;
+    if let kataan_core::vault::Folder::FileBacked(children) = loaded.folder(&id, &ignore)? {
+        let folders = children
+            .into_iter()
+            .map(|child| child.id)
+            .collect::<Vec<_>>();
+        return to_json(&json!({"id":id.as_str(),"folders":folders,"documents":[]}));
+    }
     let (mut folders, mut documents) = (Vec::new(), Vec::new());
     for child in loaded.graph.children_of(&id) {
         let is_folder = loaded
@@ -141,7 +160,7 @@ fn get_folder(vault: &Path, args: &Value) -> Result<String> {
             documents.push(child.as_str().to_owned());
         }
     }
-    to_pretty(&json!({ "id": id.as_str(), "folders": folders, "documents": documents }))
+    to_json(&json!({ "id": id.as_str(), "folders": folders, "documents": documents }))
 }
 
 fn resolve_path(vault: &Path, args: &Value) -> Result<String> {
@@ -153,7 +172,7 @@ fn resolve_path(vault: &Path, args: &Value) -> Result<String> {
     // The same projection HTTP returns. These two answered the same question
     // differently until the shape moved into core: an agent got `id` and
     // `is_folder_index`, a browser also got `folder` and `type_folder`.
-    to_pretty(&loaded.resolved(id))
+    to_json(&loaded.resolved(id))
 }
 
 fn schema(vault: &Path, args: &Value) -> Result<String> {
@@ -161,16 +180,11 @@ fn schema(vault: &Path, args: &Value) -> Result<String> {
     let loaded = LoadedVault::load(vault).ok();
     let response = schema_response(&kind, loaded.as_ref())
         .ok_or_else(|| anyhow!("unknown schema kind `{kind}`"))?;
-    to_pretty(&response)
-}
-
-fn ontology(vault: &Path) -> Result<String> {
-    let loaded = LoadedVault::load(vault)?;
-    to_pretty(&kataan_core::schema::ontology_response(&loaded))
+    to_json(&response)
 }
 
 fn vault_info(vault: &Path) -> Result<String> {
-    to_pretty(&Vault::open(vault)?.index)
+    to_json(&Vault::open(vault)?.index)
 }
 
 fn neighbors(vault: &Path, args: &Value) -> Result<String> {
@@ -183,36 +197,17 @@ fn neighbors(vault: &Path, args: &Value) -> Result<String> {
         request.predicate.as_deref(),
         request.direction,
     )?;
-    to_pretty(&result)
-}
-
-/// Tighter than [`kataan_core::query::MAX_SUBGRAPH_NODES`] on purpose. The
-/// whole snuffbox vault exports as 238 KB of JSON — roughly 60k tokens, spent
-/// before the agent has read a word of it. An agent that genuinely wants the
-/// whole graph can say so with `limit`; one that reached for `subgraph` when it
-/// meant `neighbors` gets told, cheaply.
-const DEFAULT_SUBGRAPH_NODES: usize = 200;
-
-fn subgraph(vault: &Path, args: &Value) -> Result<String> {
-    let request: SubgraphArgs = parse_args("subgraph", args)?;
-    let loaded = LoadedVault::load(vault)?;
-    let graph = kataan_core::query::subgraph(
-        &loaded,
-        &request.types,
-        &request.predicates,
-        Some(request.limit.unwrap_or(DEFAULT_SUBGRAPH_NODES)),
-    )?;
-    to_pretty(&graph)
+    to_json(&result)
 }
 
 fn create_document(vault: &Path, args: &Value) -> Result<String> {
-    let mut request = parse_args::<CreateArgs>("create_document", args)?.document;
+    let mut request = parse_args::<mutate::NewDocument>("create_document", args)?;
     // Writes over MCP are always attributed to the agent actor, whatever the
     // caller said.
     request.actor = None;
     let id = mutate::create_document(vault, request)?;
     refresh_search_after_write(vault, &id);
-    to_pretty(&json!({ "id": id.as_str() }))
+    to_json(&json!({ "id": id.as_str() }))
 }
 
 fn update_document(vault: &Path, args: &Value) -> Result<String> {
@@ -223,7 +218,7 @@ fn update_document(vault: &Path, args: &Value) -> Result<String> {
     patch.actor = None;
     mutate::update_document(vault, &id, request.edit.body, patch)?;
     refresh_search_after_write(vault, &id);
-    to_pretty(&json!({ "id": id.as_str(), "updated": true }))
+    to_json(&json!({ "id": id.as_str(), "updated": true }))
 }
 
 fn remove_edge(vault: &Path, args: &Value) -> Result<String> {
@@ -235,7 +230,7 @@ fn remove_edge(vault: &Path, args: &Value) -> Result<String> {
     let predicate = request.predicate;
     mutate::remove_edge(vault, &source, &predicate, &target)?;
     refresh_search_after_write(vault, &source);
-    to_pretty(
+    to_json(
         &json!({ "source": source.as_str(), "predicate": predicate, "target": target.as_str(), "removed": true }),
     )
 }
@@ -251,7 +246,7 @@ fn replace_edges_for_predicate(vault: &Path, args: &Value) -> Result<String> {
         .collect::<Result<Vec<_>>>()?;
     mutate::replace_edges_for_predicate(vault, &source, &predicate, &targets)?;
     refresh_search_after_write(vault, &source);
-    to_pretty(&json!({
+    to_json(&json!({
         "source": source.as_str(),
         "predicate": predicate,
         "targets": targets.iter().map(|t| t.as_str()).collect::<Vec<_>>(),
@@ -267,7 +262,7 @@ fn add_edge(vault: &Path, args: &Value) -> Result<String> {
     let predicate = request.predicate;
     mutate::add_edge(vault, &source, &predicate, &target)?;
     refresh_search_after_write(vault, &source);
-    to_pretty(
+    to_json(
         &json!({ "source": source.as_str(), "predicate": predicate, "target": target.as_str() }),
     )
 }
@@ -289,6 +284,8 @@ mod tests {
     fn json_result(vault: &Path, name: &str, args: Value) -> Value {
         serde_json::from_str(&call(vault, name, &args).unwrap()).unwrap()
     }
+
+    mod onboarding;
 
     #[test]
     fn a_wrong_typed_argument_is_refused_rather_than_defaulted() {
@@ -392,6 +389,10 @@ mod tests {
         assert_eq!(document["markdown"], "hello world");
         assert_eq!(document["metadata"]["type"], "note");
     }
+
+    mod compact_search;
+    mod context;
+    mod lookups;
 
     #[test]
     fn update_document_changes_body() {
@@ -737,6 +738,8 @@ mod tests {
         let dir = temp_vault();
         assert!(call(dir.path(), "no_such_tool", &json!({})).is_err());
     }
+
+    mod preconditions;
 
     #[test]
     fn get_document_on_missing_id_errors() {

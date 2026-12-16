@@ -27,6 +27,7 @@ use crate::{
 /// the same document and neither can drift into accepting a different one. It
 /// is also what their request schemas are generated from.
 #[derive(Debug, Clone, Default, serde::Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct NewDocument {
     /// The document's type. Must be registered in the vault.
     pub r#type: String,
@@ -47,20 +48,10 @@ pub struct NewDocument {
     /// Who is making the write, recorded as `created_by`.
     #[serde(default)]
     pub actor: Option<String>,
-    /// When the thing this document describes happened. RFC 3339, and only RFC
-    /// 3339: a calendar day (2026-08-29) or a moment (2026-08-29T12:00:00Z).
-    /// Validated on write, so a malformed value is rejected rather than stored.
+    /// Event date (YYYY-MM-DD) or RFC 3339 instant.
     #[serde(default)]
     pub occurred_at: Option<String>,
-    /// Extra top-level sidecar keys to write alongside the ones kataan defines.
-    /// Rejected if they collide with a reserved key (see [`RESERVED_KEYS`]).
-    ///
-    /// Spelled `fields` on the wire, which is what both surfaces already called
-    /// it and what the type's `[nodes.*]` schema describes.
-    ///
-    /// `toml::Value` has no `JsonSchema` impl, so the generated schema
-    /// describes these as free-form JSON — accurate, since kataan does not
-    /// constrain their shape here; the type's `[nodes.*]` schema does.
+    /// Custom sidecar keys per type schema. Reserved keys are rejected.
     #[serde(default, rename = "fields")]
     #[schemars(with = "BTreeMap<String, serde_json::Value>")]
     pub extra: BTreeMap<String, toml::Value>,
@@ -83,91 +74,8 @@ const RESERVED_KEYS: &[&str] = &[
     "edges",
 ];
 
-/// Fields to change on an existing document. `None` leaves a field unchanged.
-#[derive(Debug, Clone, Default, serde::Deserialize, schemars::JsonSchema)]
-pub struct DocumentPatch {
-    /// The `updated_at` the caller last saw. When set, the write is refused
-    /// unless the document still carries it.
-    ///
-    /// A vault is edited by people and agents at once, and an editor that has
-    /// had a document open for a minute is working from a snapshot. Without
-    /// this, saving silently discards whatever landed in between — the one
-    /// failure a text editor must not have.
-    ///
-    /// The empty string means "expected to have no `updated_at`", which is not
-    /// the same as `None` (no precondition at all). Most documents in a
-    /// hand-authored vault have never been written by the mutation layer and so
-    /// carry no timestamp — 784 of 794 in the vault this was built against — so
-    /// without that distinction the protection would cover almost nothing. A
-    /// document that gains a timestamp has been written by someone, which is
-    /// exactly the conflict worth refusing.
-    #[serde(default)]
-    pub expected_updated_at: Option<String>,
-    /// Absent leaves the status alone, `null` removes it, a value sets it.
-    ///
-    /// Three states, so the outer `Option` is the patch and the inner one is
-    /// the value — the same JSON Merge Patch convention `fields` uses. With a
-    /// single `Option`, `null` and "not mentioned" were the same thing, so the
-    /// form's blank option reported a successful save and changed nothing.
-    #[serde(default, deserialize_with = "present_or_absent")]
-    pub status: Option<Option<String>>,
-    /// Absent leaves it alone, `null` removes it, a value sets it. See
-    /// [`status`](Self::status).
-    #[serde(default, deserialize_with = "present_or_absent")]
-    pub occurred_at: Option<Option<String>>,
-    #[serde(default)]
-    pub aliases: Option<Vec<String>>,
-    #[serde(default)]
-    pub labels: Option<Vec<String>>,
-    #[serde(default)]
-    pub actor: Option<String>,
-    /// Custom sidecar keys to set or remove.
-    ///
-    /// `Some(value)` sets the key, `None` removes it — the JSON Merge Patch
-    /// convention, where a null means "delete this". An empty map changes
-    /// nothing, so the type's own default is "leave the extras alone".
-    ///
-    /// Without this, a field could be set when a document was created and never
-    /// changed again through any surface: `create_document` took `extra` and
-    /// nothing could touch it afterwards. Every consumer that models anything
-    /// in a custom key — which is what `[nodes.*]` schemas exist to describe —
-    /// had a write-once vault.
-    ///
-    /// Keys kataan defines itself are rejected, as they are on create: they
-    /// have their own patch fields, and writing them here would emit the key
-    /// twice.
-    #[serde(default)]
-    #[schemars(with = "BTreeMap<String, Option<serde_json::Value>>")]
-    pub fields: BTreeMap<String, Option<toml::Value>>,
-}
-
-/// A whole update as a caller sends it: the Markdown body and the metadata
-/// patch together.
-///
-/// One type for both, because a save is one request. `update_document` takes
-/// them as separate arguments — the body is a file and the patch is a sidecar —
-/// but no caller should have to know that, and both surfaces deserialize this.
-#[derive(Debug, Clone, Default, serde::Deserialize, schemars::JsonSchema)]
-pub struct DocumentEdit {
-    /// Replacement Markdown body. Omit to leave the body untouched.
-    #[serde(default)]
-    pub body: Option<String>,
-    #[serde(flatten)]
-    pub patch: DocumentPatch,
-}
-
-/// Deserialize a field that may be absent, `null`, or a value.
-///
-/// `Option<Option<T>>` alone is not enough: serde collapses a `null` into the
-/// outer `None`, which is exactly the ambiguity being removed. Called only when
-/// the key is present, so reaching it at all means "the caller mentioned this".
-fn present_or_absent<'de, T, D>(deserializer: D) -> std::result::Result<Option<T>, D::Error>
-where
-    T: serde::Deserialize<'de>,
-    D: serde::Deserializer<'de>,
-{
-    T::deserialize(deserializer).map(Some)
-}
+mod edit_request;
+pub use edit_request::{DocumentEdit, DocumentPatch};
 
 /// Create a new document. Returns its canonical id.
 pub fn create_document(root: impl AsRef<Path>, request: NewDocument) -> Result<CanonicalId> {
@@ -326,6 +234,17 @@ pub fn update_document(
 
     // Checked first, before any work: if the document moved on, nothing the
     // caller asked for is safe to apply.
+    if let Some(expected) = &patch.expected_revision {
+        let current = record
+            .markdown_checksum
+            .as_deref()
+            .map(|hash| record.revision(hash));
+        if current.as_ref() != Some(expected) {
+            return Err(Error::Conflict(format!(
+                "`{id}` changed on disk; re-read it and reconcile your edit"
+            )));
+        }
+    }
     if let Some(expected) = &patch.expected_updated_at {
         let actual = record.metadata.updated_at.as_deref().unwrap_or_default();
         if actual != expected {

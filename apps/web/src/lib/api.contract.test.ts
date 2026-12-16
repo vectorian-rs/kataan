@@ -1,10 +1,7 @@
 //! Does the server still send what this client expects?
 //!
-//! The response shapes in `api.ts` are hand-written mirrors of Rust structs,
-//! and nothing makes Rust and TypeScript agree — see #45. Since 104bcd0 those
-//! shapes are enforced at run time, so a disagreement is no longer a silently
-//! wrong render; it is a refused response. That is better, but it still means a
-//! user finds out.
+//! Validators are generated from Rust response types. Actual serialization,
+//! URL construction and the chosen handler still have to agree with them.
 //!
 //! This runs the real client against a real server over a real vault, so a
 //! shape that has drifted from its struct fails here, on the commit that
@@ -56,6 +53,9 @@ let vault: string;
 let server: ReturnType<typeof Bun.spawn>;
 let api: typeof import('./api');
 
+// The default five-second hook can expire during CLI initialization alone
+// under build load. Allow setup plus the server's own bounded health wait.
+const startupTimeout = 20_000;
 beforeAll(async () => {
   vault = mkdtempSync(join(tmpdir(), 'kataan-contract-'));
   await run([binary('kataan-cli'), 'init', vault, '--name', 'Contract']);
@@ -78,7 +78,7 @@ beforeAll(async () => {
     stderr: 'pipe',
   });
 
-  const deadline = Date.now() + 20_000;
+  const deadline = Date.now() + startupTimeout;
   for (;;) {
     try {
       if ((await fetch(`${base}/api/health`)).ok) break;
@@ -92,7 +92,7 @@ beforeAll(async () => {
   // Set before the import: `API_BASE` is read once, when the module loads.
   process.env.PUBLIC_KATAAN_API_BASE = base;
   api = await import('./api');
-});
+}, startupTimeout + 10_000);
 
 afterAll(() => {
   server?.kill();
@@ -103,6 +103,12 @@ afterAll(() => {
 // mismatch throws with the field that disagreed, so "it resolved" is the
 // assertion — the extra checks are there to prove the call reached real data
 // rather than an empty success.
+
+test('health reports vault access separately from liveness', async () => {
+  const health = await api.getHealth();
+  expect(health.loaded).toBe(true);
+  expect(health.read_only).toBe(false);
+});
 
 test('vault index', async () => {
   const index = await api.getVault();
@@ -175,6 +181,8 @@ test('search: reindex, status, query', async () => {
 
   const status = await api.getSearchStatus();
   expect(status.exists).toBe(true);
+  expect(status.state).toBe('indexed');
+  expect(status.last_indexed_at).toBeTruthy();
   expect(status.item_count).toBeGreaterThan(0);
 
   const results = await api.searchVault({ q: 'sample', limit: 10 });
@@ -188,10 +196,12 @@ test('a write, and the read that follows it', async () => {
     'notes/sample',
     { body: '# Sample\n\nRewritten.\n', labels: ['contract'] },
     typeof before.metadata.updated_at === 'string' ? before.metadata.updated_at : '',
+    before.revision,
   );
   expect(written.ok).toBe(true);
 
   const after = await api.getDocument('notes/sample');
+  expect(after.revision).not.toBe(before.revision);
   expect(after.markdown).toContain('Rewritten.');
   expect(after.metadata.labels).toEqual(['contract']);
 });

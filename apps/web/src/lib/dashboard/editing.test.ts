@@ -82,6 +82,7 @@ test('same-document controls and duplicate saves are blocked through PATCH and r
     occurred_at: null,
     fields: { custom: null },
     expected_updated_at: 'old',
+    expected_revision: 'revision-old',
   });
 
   const get = transport.defer('GET', 'notes/a');

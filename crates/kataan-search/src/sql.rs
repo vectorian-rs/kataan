@@ -53,7 +53,7 @@ pub(crate) fn is_recoverable_preparation_error(error: &anyhow::Error) -> bool {
     match error.downcast_ref::<Error>() {
         Some(Error::SqliteFailure(code, _)) | Some(Error::SqlInputError { error: code, .. }) => {
             matches!(
-                code.extended_code,
+                code.extended_code.get(),
                 ffi::SQLITE_ERROR | ffi::SQLITE_SCHEMA | ffi::SQLITE_CONSTRAINT_TRIGGER
             )
         }
@@ -176,7 +176,10 @@ impl<'a> SearchFilters<'a> {
             type_filter: blank_as_none(query.type_filter.as_deref()),
             status: blank_as_none(query.status.as_deref()),
             facet: blank_as_none(query.facet.as_deref()),
-            path_prefix: blank_as_none(query.path_prefix.as_deref()),
+            path_prefix: query
+                .path_prefix
+                .as_deref()
+                .map(kataan_core::wire::path_prefix),
         }
     }
 }
@@ -192,7 +195,8 @@ pub(crate) const SEARCH_FILTER_SQL: &str = "\
            AND (
              :path_prefix IS NULL
              OR i.path = :path_prefix
-             OR i.path LIKE (:path_prefix || '/%')
+             OR i.id = :path_prefix
+             OR instr(i.path, :path_prefix || '/') = 1
            )";
 
 /// Replace derived tables without querying their old columns. Call inside a
@@ -478,12 +482,17 @@ pub(crate) fn facet_counts_filtered(
     collect_facet_counts(connection, &sql, filters.params().as_slice())
 }
 
+#[cfg(test)]
+thread_local! {pub(crate) static COUNT_QUERIES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };}
+
 pub(crate) fn collect_facet_counts(
     connection: &Connection,
     sql: &str,
     params: &[(&str, &dyn rusqlite::ToSql)],
 ) -> Result<Vec<SearchFacetCount>> {
     let mut statement = connection.prepare(sql)?;
+    #[cfg(test)]
+    COUNT_QUERIES.set(COUNT_QUERIES.get() + 1);
     let rows = statement.query_map(params, |row| {
         Ok(SearchFacetCount {
             facet: row.get(0)?,

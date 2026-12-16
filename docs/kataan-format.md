@@ -71,8 +71,8 @@ where do they sit", never "what must one carry". See [Types](#types).
 Two properties worth knowing before relying on it:
 
 - **A schema constrains what it declares and never forbids what it does not.**
-  Adding a schema cannot retroactively invalidate existing documents, and an
-  undeclared key stays legal.
+  Undeclared keys stay legal, but a newly required or constrained field can
+  invalidate existing documents. Validate a copy before adopting a schema.
 - **Node schemas are checked on leaf documents only.** A folder index is skipped,
   so `required` does not apply to one.
 
@@ -178,7 +178,7 @@ The vault root contains a `kataan.toml` file with vault-level metadata and schem
 Example `vault/kataan.toml`:
 
 ```toml
-schema_version = "0.1.0"
+schema_version = "0.2.0"
 name = "My Kataan Vault"
 created_at = "2026-04-28T12:00:00Z"
 updated_at = "2026-04-28T12:30:00Z"
@@ -203,7 +203,7 @@ finance = "finances"
 task = "tasks"
 ```
 
-`schema_version` is required and identifies the vault format version. The `type_folders` table defines the authoritative type-to-folder mapping for the vault. Kataan must not hard-code the document type universe. `[limits].max_folder_depth` defaults to `4` and counts segments after the type folder, so `projects/a/b/c/foo` has depth `4`.
+`schema_version` is required and identifies the vault format version. The root `type_folders` table defines the scan roots. `[limits].max_folder_depth` defaults to `4` and counts segments after the type folder or nearest local scope, so without local scopes `projects/a/b/c/foo` has depth `4`.
 
 ## File model
 
@@ -286,7 +286,12 @@ GET /api/file/highlight?path=...
 
 ## Folder and type mapping
 
-Kataan uses a 1:1 mapping between types and top-level folders. A document with `type = "project"` lives somewhere under `projects/`, a document with `type = "person"` lives somewhere under `people/`, and so on. Intermediate path segments are containment/search structure only; they do not change the document type. Validation reports any file whose top-level folder does not match its `type`.
+A document has one canonical path and an explicit type. A folder can admit
+several types; a type can be legal in several folders. For example,
+[the release note](../examples/vault/projects/release-window.toml) is a
+`note` under `projects/` because the [projects index](../examples/vault/projects/index.toml)
+permits it. Query by type for what something is and by path for where it is.
+See [Types](#types) for placement rules.
 
 Starter mappings created by the default initializer:
 
@@ -510,7 +515,7 @@ A predicate cannot be both `symmetric = true` and have an `inverse`. If `symmetr
 
 Every predicate used in document `[edges]` must exist in `ontology.toml`. Validation checks source type, target resolution, target type, predicate shape, and ontology presence. Edges are written only by the UI or agent through the API write queue; humans should not hand-edit edge tables in TOML.
 
-`kataan init` creates a default ontology with common people, organization, project, authorship, provenance, topical, and lateral predicates. Users may edit `vault/ontology.toml` directly. The ontology is vault-root configuration alongside `kataan.toml` and is not checksummed into the folder Merkle tree in v1.
+`kataan-cli init` installs the [default ontology](../crates/kataan-core/templates/default-ontology.toml). The employment predicate above is an example of a vault extension. Users may edit `vault/ontology.toml` directly. The ontology is vault-root configuration alongside `kataan.toml` and is not checksummed into the folder Merkle tree in v1.
 
 Path structure remains the primary containment model. Ontology predicates such as `subproject_of`, `subtopic_of`, and `member_of` cover explicit containment. `related_to` is a symmetric ontology edge. `derived_from` records provenance. Folder nodes are documents via their `index.md` and `index.toml`, but their canonical IDs are the folder paths themselves, such as `projects` or `projects/company-x`, not `projects/index`. Ancestors are derived from canonical IDs.
 
@@ -594,11 +599,11 @@ The default initializer may create starter types:
 - `type-definition`
 - `code`
 
-Users may define additional types such as `article`, `presentation`, `reference`, `finance`, and `task`. Every valid `type` value, starter or custom, must have a corresponding type definition in `type/` and a matching entry in root `[type_folders]`. Custom document types behave identically to starter document types at runtime: path-as-containment, ancestors-as-keywords, depth limits, sidecar TOML, validation, rebuild-indexes, and checksums all apply. `code` can be configured as a normal type, but folders/files under `code/` remain artifacts unless they opt into the knowledgebase model with Markdown/TOML pairs.
+Users may define additional types such as `article`, `presentation`, `reference`, `finance`, and `task`. Every valid `type` value, starter or custom, must have a corresponding type definition in `type/` and a permitted location within a scanned root. Custom document types behave identically to starter document types at runtime: path-as-containment, ancestors-as-keywords, depth limits, sidecar TOML, validation, rebuild-indexes, and checksums all apply. `code` can be configured as a normal type, but folders/files under `code/` remain artifacts unless they opt into the knowledgebase model with Markdown/TOML pairs.
 
 Type definitions live in `type/`.
 
-To add a custom type, create `type/{name}.md` and `type/{name}.toml`, set `type = "type-definition"`, include `name` and `folders`, and optionally `icon`, add the corresponding `[type_folders]` entry in `vault/kataan.toml`, and create the target folder.
+To add a custom type, create `type/{name}.md` and `type/{name}.toml`, set `type = "type-definition"`, include `name` and `folders`, and optionally `icon`. For a new scan root also add a matching `[type_folders]` entry in `vault/kataan.toml` and create the target folder.
 
 A type may claim more than one location. `folders` is a list of vault-root-relative path patterns, where `*` matches exactly one path segment and never crosses a `/`; there is no `**`. `folder = "projects"` remains accepted as an alias for `folders = ["projects"]`, so type definitions written before this existed parse unchanged.
 
@@ -606,11 +611,11 @@ A type may claim more than one location. `folders` is a list of vault-root-relat
 folders = ["presentations", "companies/*/decks/*"]
 ```
 
-A type may also extend another with `extends`, which forms the subtype relation. Wherever a type is matched against a set of permitted types — an edge's `from`/`to`, a `--type` query filter, a `subgraph` type filter — the match walks the `extends` chain, so a `customer` satisfies a rule written for `company`. A cycle in the chain is a validation error (`type-extends-cycle`).
+A type may also extend another with `extends`. Edge endpoints, `documents` and `subgraph` accept subtypes; keyword `search` filters by exact type. A cycle in the chain is a validation error (`type-extends-cycle`).
 
 Types do not have to be declared at the root. A folder's `index.toml` may carry its own `[type_folders]` table, whose keys are type names and whose values are patterns relative to **the declaring folder** (`"."` means that folder and its descendants). The declaration is additive for that subtree and invisible outside it, which is how the ontology grows at depth without the root config gaining an entry for every tree in the vault. A declaration that resolves outside its own subtree is rejected (`type-scope-escapes`), on the same reasoning as `type_folders` at the root: vaults are shared as git repositories, so these values are untrusted.
 
-A document's type is legal at its path if *any* claim in scope matches — legality is a union, because a deck genuinely does belong in more than one place. The *default* type for a folder is the narrower question, and is taken from the nearest declaring scope. See `docs/kataan-type-scopes.md` for the full resolution rules.
+A document's type is legal at its path if *any* claim in scope matches — legality is a union, because a deck genuinely does belong in more than one place. Creation requires the type explicitly. See [scope resolution](kataan-type-scopes.md#resolution) for how a destination is chosen when `parent` is omitted.
 
 `icon` is a Lucide icon export name such as `Inbox`, `Rocket`, `Newspaper`, `Presentation`, `BookOpen`, `ReceiptText`, or `ListTodo`. The UI should use a safe icon allowlist/map and fall back to a generic folder icon when the configured icon ID is unknown.
 

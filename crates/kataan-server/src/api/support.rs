@@ -192,12 +192,6 @@ pub(super) fn is_regular_file(path: &std::path::Path) -> bool {
         .unwrap_or(false)
 }
 
-pub(super) fn is_regular_dir(path: &std::path::Path) -> bool {
-    std::fs::symlink_metadata(path)
-        .map(|metadata| metadata.file_type().is_dir())
-        .unwrap_or(false)
-}
-
 pub(super) fn read_dir_entries(dir: &std::path::Path) -> Result<Vec<std::fs::DirEntry>, ApiError> {
     let mut entries = Vec::new();
     for entry in std::fs::read_dir(dir).map_err(|source| kataan_core::Error::Io {
@@ -276,9 +270,7 @@ pub(super) fn document_response(
         .documents
         .get(&id)
         .ok_or_else(|| ApiError::not_found(format!("document `{id}` does not exist")))?;
-    let markdown_path = record.markdown_path.clone();
-    let metadata = record.metadata.clone();
-    document_response_from_parts(&id, metadata, &markdown_path, &loaded, theme)
+    document_response_from_parts(record, &loaded, theme)
 }
 
 pub(super) fn canonical_folder_response(
@@ -287,24 +279,26 @@ pub(super) fn canonical_folder_response(
 ) -> Result<CanonicalFolderResponse, ApiError> {
     let id = kataan_core::id::CanonicalId::parse(id).map_err(ApiError::bad_request)?;
     let loaded = read_loaded_vault(state)?;
-    let Some(record) = loaded.documents.get(&id) else {
-        if is_file_backed_folder(&loaded, &id) {
+    let record = match loaded.folder(&id, &state.ignore()).map_err(core_error)? {
+        kataan_core::vault::Folder::Indexed(record) => record,
+        kataan_core::vault::Folder::FileBacked(children) => {
             return Ok(CanonicalFolderResponse {
                 id: id.as_str().to_owned(),
                 metadata: None,
                 markdown: None,
-                folders: direct_file_backed_folders(state, id.as_str())?,
+                folders: children
+                    .into_iter()
+                    .map(|child| FolderChildResponse {
+                        id: child.id,
+                        name: child.name,
+                        has_index: child.has_index,
+                    })
+                    .collect(),
                 documents: Vec::new(),
                 files: folder_files(state, &id, &[])?,
             });
         }
-        return Err(ApiError::not_found(format!("folder `{id}` does not exist")));
     };
-    if !record.is_folder_index {
-        return Err(ApiError::bad_request(format!(
-            "document `{id}` is not a folder"
-        )));
-    }
     let folders = direct_folders(&loaded, &id);
     let documents = direct_documents(&loaded, &id);
     let markdown = read_text_file(&record.markdown_path).ok();
@@ -321,13 +315,13 @@ pub(super) fn canonical_folder_response(
 }
 
 pub(super) fn document_response_from_parts(
-    id: &kataan_core::id::CanonicalId,
-    metadata: kataan_core::document::DocumentMetadata,
-    markdown_path: &std::path::Path,
+    record: &kataan_core::vault::DocumentRecord,
     loaded: &kataan_core::vault::LoadedVault,
     theme: Option<&str>,
 ) -> Result<DocumentResponse, ApiError> {
-    let markdown = read_text_file(markdown_path)?;
+    let markdown = read_text_file(&record.markdown_path)?;
+    let id = &record.id;
+    let metadata = record.metadata.clone();
 
     let base_folder = if metadata.markdown == "index.md" {
         id.as_str()
@@ -347,6 +341,7 @@ pub(super) fn document_response_from_parts(
     })?;
 
     Ok(DocumentResponse {
+        revision: record.revision_for(&markdown),
         id: id.as_str().to_owned(),
         type_folder: id.top_level_folder().to_owned(),
         metadata,
@@ -395,47 +390,6 @@ pub(super) fn folder_files(
 
     files.sort_by(|left, right| left.name.cmp(&right.name));
     Ok(files)
-}
-
-/// A declared type-folder whose root has no folder-index document is served
-/// from the filesystem (raw files/subdirs), not from loaded documents — e.g.
-/// the `code/` folder, which has no `index.toml`.
-pub(super) fn is_file_backed_folder(
-    loaded: &kataan_core::vault::LoadedVault,
-    id: &kataan_core::id::CanonicalId,
-) -> bool {
-    let top = id.top_level_folder();
-    loaded.index.type_for_folder(top).is_some()
-        && kataan_core::id::CanonicalId::parse(top)
-            .is_ok_and(|top_id| !loaded.documents.contains_key(&top_id))
-}
-
-pub(super) fn direct_file_backed_folders(
-    state: &AppState,
-    id: &str,
-) -> Result<Vec<FolderChildResponse>, ApiError> {
-    let folder_path = state.vault_path.join(id);
-    if !is_regular_dir(&folder_path) {
-        return Err(ApiError::not_found(format!("folder `{id}` does not exist")));
-    }
-
-    let ignore = state.ignore();
-    let mut folders = Vec::new();
-    for entry in read_dir_entries(&folder_path)? {
-        let path = entry.path();
-        if ignore.should_ignore_path(&path) || !is_regular_dir(&path) {
-            continue;
-        }
-        let name = entry.file_name().to_string_lossy().to_string();
-        folders.push(FolderChildResponse {
-            id: format!("{id}/{name}"),
-            name,
-            has_index: is_regular_file(&path.join("index.md"))
-                && is_regular_file(&path.join("index.toml")),
-        });
-    }
-    folders.sort_by(|left, right| left.id.cmp(&right.id));
-    Ok(folders)
 }
 
 pub(super) fn read_loaded_vault(

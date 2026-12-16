@@ -1,0 +1,8 @@
+schema_version = "0.1.0"
+
+[edges.derived_from]
+from = ["note"]
+to = ["raw"]
+inverse = "derived"
+cardinality = "many-to-many"
+description = "The note uses this raw record as evidence."

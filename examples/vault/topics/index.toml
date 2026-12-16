@@ -1,4 +1,6 @@
+type = "topic"
+markdown = "index.md"
 name = "Topics"
 description = "Durable concepts and themes."
 default_type = "topic"
-folder_checksum = "blake3:todo"
+folder_checksum = "blake3:af1349b9f5f9a1a6a0404dea36dcc9499bcb25c9adc112b7cc9a93cae41f3262"

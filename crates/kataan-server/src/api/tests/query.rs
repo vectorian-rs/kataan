@@ -4,6 +4,29 @@
 use super::*;
 
 #[tokio::test]
+async fn bad_filters_are_client_errors_not_successful_listings() {
+    let root = test_vault();
+    let app = test_app(&root);
+    for url in [
+        "/api/search?compcat=true",
+        "/api/search?compact=true",
+        "/api/search?query=absent",
+        "/api/search?limit=0",
+        "/api/documents?ids=",
+        "/api/documents?types=note",
+        "/api/documents?predicate=derived",
+        "/api/documents?limit=0",
+    ] {
+        assert_eq!(
+            request(app.clone(), "GET", url).await.status(),
+            StatusCode::BAD_REQUEST,
+            "{url}"
+        );
+    }
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[tokio::test]
 async fn watch_endpoint_returns_status() {
     let root = test_vault();
     let app = test_app(&root);

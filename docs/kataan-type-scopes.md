@@ -4,9 +4,9 @@ Status: **implemented**, schema_version 0.2.0. Shipped in `feat(types): nested
 type scopes, multi-folder types, and extends`. The resolver lives in
 `kataan-core/src/scope.rs`; this document is kept as the rationale behind it.
 
-Stage 1 of the migration below is done — the resolver landed with full
-back-compat and migrated nothing. Stages 2 and 3 are vault work, not code, and
-have not been started.
+The original migration sketch below is historical. The deck pilot is already
+in use. Split types only for a distinct query, validation rule or workflow. The [example projects index](../examples/vault/projects/index.toml)
+shows a folder-local claim.
 
 ## The problem it solved
 
@@ -90,11 +90,10 @@ extends = "company"
 folders = ["companies/*/customers/*"]
 ```
 
-`extends` forms the subtype relation. Everywhere a type is matched against a
-set of permitted types, the match walks the `extends` chain. An edge declared
-`from = ["company"]` therefore accepts a `customer` source without
-`ontology.toml` being touched. Cycles are a validation error, and the chain is
-resolved once at registry load.
+`extends` forms the subtype relation. An edge declared `from = ["company"]`
+accepts a `customer` source, and `documents` and `subgraph` include subtypes.
+The keyword search type filter is exact. Placement claims are for the named
+type, not its subtypes. Cycles are a validation error.
 
 ## Resolution
 
@@ -109,18 +108,16 @@ For a document at vault-relative path `P` declaring type `T`:
    its `[type_folders]` entry for `T`, resolved against the declaring folder.
 3. `T` is legal at `P` if any claim matches an ancestor directory of `P`.
    Any match permits.
-4. The **default** type for a folder is taken from the nearest scope that
-   claims it. Nearest wins, so a subtree can narrow `company` to `customer`
-   without the outer declaration interfering.
+4. Creation takes an explicit type. A supplied `parent` must match a claim;
+   otherwise creation uses the first non-wildcard root-scope claim for that
+   type. If there is none, the caller must supply a parent.
 
 Matching is on directories, not on the document file, so a claim of
 `companies/*/decks/*` covers `companies/snappy/decks/hpc-graviton/index.toml`
 and every document inside it.
 
-Rule 3 is deliberately permissive and rule 4 deliberately specific. Legality is
-a union because a deck genuinely does belong in more than one place; defaulting
-is nearest-wins because there has to be exactly one answer when creating a
-document.
+Claims permit placement, not discovery. Keep every placement beneath a
+scanned root in `kataan.toml`. A claim cannot make a new root scannable.
 
 ## Depth
 
@@ -154,15 +151,10 @@ validates clean with no edits.
   the root, so resolution reduces to the current equality check.
 - `extends` absent means the ancestry walk terminates immediately, so type
   matching stays exact.
-- `default_type` keeps its current meaning and write path. It is now also read
-  as the nearest-scope default when no `[type_folders]` claim applies.
+- `default_type` on an index is descriptive. It does not choose the type or
+  destination of a new document.
 
-The snuffbox vault (723 sidecars, 682 typed nodes, `ok: true` with zero
-diagnostics) is the regression fixture.
-
-## Migration
-
-Staged, and each stage validates clean before the next.
+## Original migration sketch (not a task list)
 
 1. Land the resolver with the above back-compat, migrating nothing.
 2. Decks pilot: add `deck`, widen `presentation`, re-type
