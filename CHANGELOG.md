@@ -11,7 +11,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - MCP `search` now omits top-level `facets` by default. Clients using aggregate
   counts should send `"compact": false` before upgrading. Per-hit facets and
-  the HTTP search response are unchanged.
+  the default HTTP search response are unchanged.
+- `GET /api/ontology` rejects unknown and conflicting parameters with HTTP 400
+  instead of silently returning the full model.
+
+### Added
+
+- HTTP supports the same focused reads as MCP: `compact=true` on search,
+  `summary=true` on subgraph and ontology, and `predicate` or `relationships_for`
+  on ontology. Omit these options to keep the full responses.
 
 ## [1.0.0] - 2026-08-19
 
