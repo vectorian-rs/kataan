@@ -236,11 +236,13 @@ only needed after editing files directly on disk.
 
 ### Looking up candidates
 
-Use `search({"q":"pilot","limit":5,"compact":true})` when selecting sources
-through MCP. This skips aggregate count queries and omits only top-level
-`facets`. Hit order, snippets, individual facets, filters and paging are
-unchanged. Omit `compact` or set it to `false` for counts across all matching
-items. HTTP search always includes counts; it does not accept `compact`.
+Use `search({"q":"pilot","limit":5})` when selecting sources through MCP.
+The default (`compact:true`) skips aggregate count queries and omits only
+top-level `facets`. Hit order, snippets, per-hit facets, filters and paging
+are unchanged. **If your client reads aggregate counts**, explicitly pass
+`compact:false` for counts across all matches, not just this page. This also
+works on servers with the previous full-response default. HTTP search always
+includes counts; it does not accept `compact`.
 
 For both `documents` and `search`, use positive page sizes and literal,
 case-sensitive path prefixes. A trailing slash is optional. Unknown keys are

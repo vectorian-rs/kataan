@@ -13,7 +13,7 @@ pub fn list() -> Value {
     json!([
         tool(
             "search",
-            "Find candidates by name, alias or a few distinctive words. All terms must match. Start with limit 5 and compact true, then fetch the relevant ids. Use documents for known ids, relationships or structured lists.",
+            "Find candidates by name or phrase. All terms must match. Start with limit 5, then fetch ids with documents. Set compact false for aggregate facets.",
             schema_for::<super::args::SearchArgs>(),
         ),
         tool(

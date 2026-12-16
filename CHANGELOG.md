@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Breaking changes
+
+- MCP `search` now omits top-level `facets` by default. Clients using aggregate
+  counts should send `"compact": false` before upgrading. Per-hit facets and
+  the HTTP search response are unchanged.
+
 ## [1.0.0] - 2026-08-19
 
 First stable release. Kataan is a local-first, plain-text knowledge vault where
