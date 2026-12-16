@@ -176,8 +176,10 @@ export type FieldSchema = {
   fields: Record<string, FieldSchema>;
   items?: FieldType;
   required: string[];
+  required_unless?: string;
   to: string[];
   type: FieldType;
+  unique?: boolean;
 };
 export const fieldSchema: Shape<FieldSchema> = (value, path) =>
   object({
@@ -185,8 +187,10 @@ export const fieldSchema: Shape<FieldSchema> = (value, path) =>
     fields: mapOf(fieldSchema),
     items: optional(fieldType),
     required: array(string),
+    required_unless: optional(string),
     to: array(string),
     type: fieldType,
+    unique: optional(boolean),
   })(value, path) as FieldSchema;
 
 export const ontologyType = object({

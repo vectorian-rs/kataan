@@ -164,12 +164,6 @@ pub fn create_document(root: impl AsRef<Path>, request: NewDocument) -> Result<C
     if toml_path.exists() || markdown_path.exists() {
         return Err(invalid_request(format!("document `{id}` already exists")));
     }
-    if let Some(parent) = markdown_path.parent() {
-        std::fs::create_dir_all(parent).map_err(|source| Error::Io {
-            path: parent.to_path_buf(),
-            source,
-        })?;
-    }
 
     let actor = request.actor.unwrap_or_else(|| ACTOR_AGENT.to_owned());
     let now = crate::time::iso8601_utc_now();
@@ -197,6 +191,12 @@ pub fn create_document(root: impl AsRef<Path>, request: NewDocument) -> Result<C
         },
     )?;
 
+    if let Some(parent) = markdown_path.parent() {
+        std::fs::create_dir_all(parent).map_err(|source| Error::Io {
+            path: parent.to_path_buf(),
+            source,
+        })?;
+    }
     let sidecar = Sidecar {
         r#type: request.r#type,
         status: request.status,
@@ -583,42 +583,41 @@ fn validated_edge(
 /// checked only by `validate`, after the value was already stored. The general
 /// validator lived one module away.
 ///
-/// A vault with no ontology, or one whose ontology does not parse, writes
-/// exactly as it did before: `validate` is the tool that reports a broken
-/// ontology, and refusing every write because of one would be worse than the
-/// problem.
+/// Do not silently disable the entire schema on a malformed declaration.
 fn enforce_document_schema(
     vault: &Vault,
     id: &CanonicalId,
     metadata: &crate::document::DocumentMetadata,
 ) -> Result<()> {
-    let Ok(ontology) = Ontology::load(&vault.root) else {
-        return Ok(());
-    };
+    let ontology = Ontology::load(&vault.root)?;
     let registry = crate::types::TypeRegistry::load(vault)?;
-
-    // Only a `reference` field needs to know what else exists, and resolving
-    // that means walking the vault. Most types declare none, so the walk is
-    // paid for only when a schema can actually use it.
-    let known_document_types = if declares_a_reference(&ontology, &metadata.r#type) {
-        let mut known: BTreeMap<String, String> = vault
-            .load_documents()?
-            .into_iter()
-            .map(|document| (document.id.as_str().to_owned(), document.metadata.r#type))
-            .collect();
-        // The document being written counts as existing. On a create it is not
-        // on disk yet, so a schema requiring a reference to the document itself
-        // was unsatisfiable — `validate` accepts that same reference the moment
-        // the file exists, so creation refused what the vault considers legal.
-        // On an update this also makes the *new* type authoritative, which is
-        // what the reference is being checked against.
-        known.insert(id.as_str().to_owned(), metadata.r#type.clone());
-        known
-    } else {
-        BTreeMap::new()
-    };
-
     let mut diagnostics = crate::ontology::validate_quoted_dates(metadata);
+    let mut known_document_types = BTreeMap::new();
+    if let Some(schema) = ontology.nodes.get(&metadata.r#type) {
+        diagnostics.extend(schema.constraint_errors(&metadata.r#type));
+        let unique = schema.has_unique();
+        let references = schema
+            .fields
+            .values()
+            .any(FieldSchema::declares_a_reference);
+        if unique || references {
+            // One walk for both checks. Exclude the old version, then count
+            // the candidate itself (a self-reference is legal on create).
+            let mut owners = crate::ontology::UniqueValues::default();
+            for other in vault.load_documents()? {
+                if unique && other.id != *id && other.metadata.r#type == metadata.r#type {
+                    // Existing collisions elsewhere must not prevent a repair.
+                    owners.record(schema, other.id.as_str(), &other.metadata);
+                }
+                if references {
+                    known_document_types
+                        .insert(other.id.as_str().to_owned(), other.metadata.r#type);
+                }
+            }
+            known_document_types.insert(id.as_str().to_owned(), metadata.r#type.clone());
+            diagnostics.extend(owners.record(schema, id.as_str(), metadata));
+        }
+    }
     diagnostics.extend(crate::ontology::validate_node_fields(
         &ontology,
         metadata,
@@ -639,17 +638,6 @@ fn enforce_document_schema(
         ))),
         None => Ok(()),
     }
-}
-
-/// Whether `type_name`'s schema has any field, or array element, that is a
-/// reference — the only thing that makes the document index necessary.
-fn declares_a_reference(ontology: &Ontology, type_name: &str) -> bool {
-    ontology.nodes.get(type_name).is_some_and(|schema| {
-        schema
-            .fields
-            .values()
-            .any(FieldSchema::declares_a_reference)
-    })
 }
 
 fn validate_timestamp(value: Option<&str>) -> Result<()> {

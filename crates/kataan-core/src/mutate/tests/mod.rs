@@ -2,6 +2,7 @@
 //!
 //! The fixtures live here because both halves start from the same vault.
 
+mod constraints;
 mod create;
 mod edges;
 mod on_disk;

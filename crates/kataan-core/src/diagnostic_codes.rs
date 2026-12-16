@@ -6,6 +6,7 @@ pub const INVALID_ONTOLOGY_ENTRY: &str = "invalid-ontology-entry";
 pub const INVALID_STATUS: &str = "invalid-status";
 pub const FIELD_TYPE_MISMATCH: &str = "field-type-mismatch";
 pub const INVALID_INTERVAL: &str = "invalid-interval";
+pub const DUPLICATE_UNIQUE_FIELD: &str = "duplicate-unique-field";
 pub const MISSING_REQUIRED_FIELD: &str = "missing-required-field";
 pub const UNRESOLVED_FIELD_REFERENCE: &str = "unresolved-field-reference";
 pub const NATIVE_TOML_DATETIME: &str = "native-toml-datetime";

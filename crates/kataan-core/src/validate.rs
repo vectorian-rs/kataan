@@ -202,9 +202,26 @@ fn validate_open_vault(vault: &Vault) -> Result<DiagnosticReport> {
 
     let type_registry = TypeRegistry::load(vault)?;
     let mut known_document_types = BTreeMap::new();
+    let mut owners = crate::ontology::UniqueValues::default();
     match vault.load_documents_with_ignore(&ignore) {
         Ok(documents) => {
             for document in documents {
+                if let Some(schema) = ontology
+                    .as_ref()
+                    .and_then(|o| o.nodes.get(&document.metadata.r#type))
+                {
+                    issues.extend(
+                        owners
+                            .record(schema, document.id.as_str(), &document.metadata)
+                            .into_iter()
+                            .map(|d| {
+                                d.with_path(crate::walk::relative_slug(
+                                    &vault.root,
+                                    &document.toml_path,
+                                ))
+                            }),
+                    );
+                }
                 known_document_types
                     .insert(document.id.as_str().to_owned(), document.metadata.r#type);
             }

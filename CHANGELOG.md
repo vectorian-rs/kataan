@@ -17,6 +17,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Node fields support `required_unless` for conditional presence and `unique`
+  across IDs of one type. Document creation and edits now refuse an unreadable
+  ontology instead of silently bypassing field checks.
+
 - HTTP supports the same focused reads as MCP: `compact=true` on search,
   `summary=true` on subgraph and ontology, and `predicate` or `relationships_for`
   on ontology. Omit these options to keep the full responses.
