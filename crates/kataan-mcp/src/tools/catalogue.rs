@@ -37,7 +37,7 @@ pub fn list() -> Value {
         ),
         tool(
             "get_folder",
-            "List the documents and subfolders contained directly under a folder id.",
+            "List immediate documents, folders and file paths.",
             schema_for::<super::args::IdArgs>(),
         ),
         tool(
@@ -66,6 +66,11 @@ pub fn list() -> Value {
             "Graph export. Prefer neighbors for one id or summary for counts. Types filter nodes; predicates filter links only.",
             schema_for::<super::args::SubgraphArgs>(),
         ),
+        tool("capabilities", "Version, read-only mode and tool names.", schema_for::<super::args::NoArgs>()),
+        tool("search_status", "Check index against disk; may scan the vault.", schema_for::<super::args::NoArgs>()),
+        tool("search_reindex", "Rebuild search only, not vault files.", schema_for::<super::args::NoArgs>()),
+        tool("validate", "Check vault integrity without repair.", schema_for::<super::args::NoArgs>()),
+        tool("read_file", "Standalone UTF-8 text up to 1 MiB. Read 4096 bytes; continue at next_offset.", schema_for::<super::files::ReadFile>()),
         tool(
             "create_document",
             "Create a new document. Returns its canonical id. The vault is revalidated and reindexed.",
@@ -106,5 +111,7 @@ fn schema_for<T: schemars::JsonSchema>() -> Value {
     // The tool already has a name and a description. Do not send the Rust
     // type name and internal design notes too. Keep all field constraints.
     schema.schema.metadata = None;
+    // All tool inputs use the same dialect. Avoid repeating its URI per tool.
+    schema.meta_schema = None;
     serde_json::to_value(schema).expect("schema serializes")
 }

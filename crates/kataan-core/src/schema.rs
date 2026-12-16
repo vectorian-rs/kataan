@@ -105,7 +105,14 @@ fn type_toml_template(type_name: &str, node_schema: Option<&NodeSchema>) -> Stri
     let Some(schema) = node_schema else {
         return template;
     };
-    for field in &schema.required {
+    // The sample interval is open. Include conditional fields rather than
+    // assuming the exemption will hold for the caller's data.
+    let conditional = schema
+        .fields
+        .iter()
+        .filter(|(name, f)| f.required_unless.is_some() && !schema.required.contains(name))
+        .map(|(name, _)| name);
+    for field in schema.required.iter().chain(conditional) {
         let declared = schema.fields.get(field);
         template.push_str(&format!("{field} = {}\n", example_for(declared)));
     }

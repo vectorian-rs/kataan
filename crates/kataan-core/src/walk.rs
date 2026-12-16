@@ -104,7 +104,10 @@ fn collect_files(
             source,
         })?;
         let path = entry.path();
-        let name = entry.file_name().to_string_lossy().to_string();
+        // A lossy spelling could refer to a different file (even a symlink).
+        let Ok(name) = entry.file_name().into_string() else {
+            continue;
+        };
         if name.starts_with('.') {
             // Dotfiles are configuration for other tools, not vault content —
             // and `.git` is the reason to say so explicitly.
@@ -152,9 +155,12 @@ fn walk_folder(
             source,
         })?;
         let path = entry.path();
-        let file_name = entry.file_name().to_string_lossy().to_string();
-
-        if is_regular_dir(&path) {
+        let Ok(file_name) = entry.file_name().into_string() else {
+            continue;
+        };
+        // Most entries are neither directories nor Markdown. Use the directory
+        // entry as a cheap filter, still rechecking candidates without following links.
+        if entry.file_type().map_or(true, |kind| kind.is_dir()) && is_regular_dir(&path) {
             if ignore.is_ignored(&path, true) {
                 continue;
             }
@@ -168,9 +174,9 @@ fn walk_folder(
             continue;
         }
 
-        if !is_regular_file(&path)
-            || path.extension().and_then(|extension| extension.to_str()) != Some("md")
+        if path.extension().and_then(|extension| extension.to_str()) != Some("md")
             || file_name == "index.md"
+            || !is_regular_file(&path)
         {
             continue;
         }

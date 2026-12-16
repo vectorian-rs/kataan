@@ -73,8 +73,36 @@ Two properties worth knowing before relying on it:
 - **A schema constrains what it declares and never forbids what it does not.**
   Undeclared keys stay legal, but a newly required or constrained field can
   invalidate existing documents. Validate a copy before adopting a schema.
-- **Node schemas are checked on leaf documents only.** A folder index is skipped,
-  so `required` does not apply to one.
+- **Validation checks required fields on leaf documents.** A folder index does
+  not need to carry the fields of a leaf. It does participate in uniqueness
+  when it has a value. Document creates and updates check the proposed record
+  before writing; an unreadable ontology blocks these writes.
+
+### Conditional presence and unique identifiers
+
+```toml
+[nodes.employment.fields]
+period = { type = "interval" }
+confirmed_at = { type = "instant", required_unless = "period.to" }
+
+[nodes.person.fields]
+aliases = { type = "array", items = "string", unique = true }
+```
+
+- `required_unless` names another declared field, optionally through declared
+  table keys or an interval's `from` or `to`. Here, a missing or open period
+  requires confirmation. Presence, not truthiness, grants the exemption; the
+  other field must still pass its own checks. Unconditional `required` wins.
+- `unique` compares exact values across canonical IDs of **the same type**,
+  irrespective of folder. It accepts strings, dates, instants, references,
+  integers, booleans and arrays of those (each element separately). Missing
+  values reserve nothing. No case folding, whitespace or date normalization.
+  The example applies to **all** aliases, not just single words. Collisions
+  report both IDs as `duplicate-unique-field`. This is a validation check,
+  not a lock between concurrent writers. Validate after external changes.
+
+Both options belong on top-level fields. Interval overlap, inference and
+other domain-specific rules remain the consumer's responsibility.
 
 ### Edges — and what they cannot carry
 

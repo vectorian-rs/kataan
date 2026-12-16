@@ -81,7 +81,7 @@ fn legacy_artifact_cache_is_retired_on_lazy_search_and_upgrade_is_idempotent() {
         metadata_value(&raw, "artifact_ignore_policy")
             .unwrap()
             .as_deref(),
-        Some("gitignore-v1")
+        Some("standalone-v2")
     );
 
     // Normal reindex restores only allowed standalone files. Reopening (the

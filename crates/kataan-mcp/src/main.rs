@@ -48,10 +48,10 @@ fn main() -> Result<()> {
     if cli.read_only {
         kataan_search::check_read_only_cache(&cli.vault)?;
     }
-    if let Err(error) = tools::reindex_search(&loaded) {
+    let session = tools::Session::new(&cli.vault, cli.read_only);
+    if let Err(error) = session.reindex(Ok(loaded)) {
         tracing::warn!(error = %error, "initial search reindex failed; search may be empty");
     }
-    drop(loaded);
     tracing::info!(vault = %cli.vault.display(), read_only = cli.read_only, "kataan-mcp ready");
 
     let stdin = io::stdin();
@@ -73,7 +73,7 @@ fn main() -> Result<()> {
             continue;
         }
         let response = match serde_json::from_str::<Value>(&line) {
-            Ok(message) => dispatch(&cli.vault, cli.read_only, &message),
+            Ok(message) => dispatch(&session, &message),
             Err(error) => Some(error_response(
                 Value::Null,
                 -32700,
@@ -95,6 +95,11 @@ fn read_tool(name: &str) -> bool {
     matches!(
         name,
         "search"
+            | "search_status"
+            | "search_reindex"
+            | "validate"
+            | "read_file"
+            | "capabilities"
             | "get_document"
             | "documents"
             | "list_folders"
@@ -109,7 +114,8 @@ fn read_tool(name: &str) -> bool {
 }
 
 /// A notification has no id and gets no reply.
-fn dispatch(vault: &std::path::Path, read_only: bool, message: &Value) -> Option<Value> {
+fn dispatch(session: &tools::Session, message: &Value) -> Option<Value> {
+    let read_only = session.read_only;
     // Batching was removed in the revision we default to, but older clients may
     // still send an array. Answering keeps them from hanging on a reply that
     // would otherwise never come.
@@ -151,13 +157,7 @@ fn dispatch(vault: &std::path::Path, read_only: bool, message: &Value) -> Option
         }
         "ping" => Some(ok_response(id?, json!({}))),
         "tools/list" => {
-            let mut tools = tools::list();
-            if read_only {
-                tools
-                    .as_array_mut()
-                    .expect("tool catalogue")
-                    .retain(|t| t["name"].as_str().is_some_and(read_tool));
-            }
+            let tools = session.catalogue();
             Some(ok_response(id?, json!({ "tools": tools })))
         }
         "tools/call" => {
@@ -178,7 +178,7 @@ fn dispatch(vault: &std::path::Path, read_only: bool, message: &Value) -> Option
                 .unwrap_or_else(|| json!({}));
             // Per MCP, a tool that fails returns a result with isError=true (so
             // the model sees the message), not a JSON-RPC protocol error.
-            Some(match tools::call(vault, name, &arguments) {
+            Some(match tools::execute(session, name, &arguments) {
                 Ok(text) => ok_response(id, tool_content(&text, false)),
                 // `{error:#}` prints the whole context chain. `to_string()` gives only
                 // the outermost one, so a caller was told "invalid arguments for
@@ -230,7 +230,7 @@ mod tests {
     }
 
     fn handle_message(vault: &Path, message: &Value) -> Option<Value> {
-        dispatch(vault, false, message)
+        dispatch(&tools::Session::new(vault, false), message)
     }
 
     fn request(id: i64, method: &str, params: Value) -> Value {
@@ -291,7 +291,7 @@ mod tests {
         let message = request(2, "tools/list", Value::Null);
         let response = handle_message(no_vault(), &message).unwrap();
         let tools = response["result"]["tools"].as_array().unwrap();
-        assert_eq!(tools.len(), 16);
+        assert_eq!(tools.len(), 21);
         for expected in [
             "create_document",
             "neighbors",
@@ -313,8 +313,8 @@ mod tests {
     fn discovery_stays_within_its_context_budget() {
         let message = request(1, "tools/list", Value::Null);
         // Bound the actual UTF-8 catalogue, without coupling CI to a tokenizer.
-        for (read_only, count, budget) in [(false, 16, 14_500), (true, 11, 8_500)] {
-            let response = dispatch(no_vault(), read_only, &message).unwrap();
+        for (read_only, count, budget) in [(false, 21, 14_500), (true, 16, 8_500)] {
+            let response = dispatch(&tools::Session::new(no_vault(), read_only), &message).unwrap();
             let result = &response["result"];
             assert_eq!(result["tools"].as_array().unwrap().len(), count);
             let bytes = result.to_string().len();

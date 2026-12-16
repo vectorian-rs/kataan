@@ -128,36 +128,29 @@ pub struct SearchIndex {
 
 impl SearchIndex {
     pub fn open(path: impl AsRef<Path>) -> Result<Self> {
-        let path = path.as_ref().to_path_buf();
-        if let Some(parent) = path.parent() {
-            std::fs::create_dir_all(parent).with_context(|| {
-                format!(
-                    "failed to create search index directory `{}`",
-                    parent.display()
-                )
-            })?;
-        }
-        let connection = match Self::open_configured(&path) {
-            Ok(connection) => connection,
-            // The index is derived from the vault and lives at an opaque
-            // cache path a user cannot reasonably find, so a corrupt file
-            // would otherwise be a permanent, unfixable failure. Nothing is
-            // lost by recreating it.
-            Err(_) => {
-                std::fs::remove_file(&path).ok();
-                Self::open_configured(&path)
-                    .with_context(|| format!("failed to open search index `{}`", path.display()))?
-            }
+        let index = Self {
+            path: path.as_ref().to_path_buf(),
         };
-        prepare_cache(&connection)?;
-        Ok(Self { path })
+        prepare_cache(&index.open_recovering_corruption()?)?;
+        Ok(index)
     }
 
-    /// Open and configure a connection, surfacing a corrupt file as an error.
-    fn open_configured(path: &Path) -> Result<Connection> {
-        let connection = Connection::open(path)?;
-        configure_connection(&connection)?;
-        Ok(connection)
+    // Only explicit open/rebuild may replace a corrupt derived file. A lock,
+    // permission or I/O error is not evidence that the file is corrupt.
+    fn open_recovering_corruption(&self) -> Result<Connection> {
+        match self.open_database() {
+            Err(err)
+                if matches!(
+                    err.downcast_ref::<rusqlite::Error>()
+                        .and_then(|e| e.sqlite_error_code()),
+                    Some(rusqlite::ErrorCode::NotADatabase | rusqlite::ErrorCode::DatabaseCorrupt)
+                ) =>
+            {
+                std::fs::remove_file(&self.path)?;
+                self.open_database()
+            }
+            result => result,
+        }
     }
 
     pub fn open_default(vault_root: impl AsRef<Path>) -> Result<Self> {
@@ -180,21 +173,22 @@ impl SearchIndex {
     }
 
     pub fn status_at_path(path: impl AsRef<Path>) -> Result<SearchStatus> {
-        let path = path.as_ref().to_path_buf();
-        if !path.exists() {
-            return Ok(SearchStatus {
-                index_path: path.display().to_string(),
-                exists: false,
-                item_count: 0,
-                document_count: 0,
-                folder_count: 0,
-                file_count: 0,
-                last_indexed_at: None,
-            });
+        Self {
+            path: path.as_ref().to_path_buf(),
         }
+        .status()
+    }
 
-        let index = Self::open(&path)?;
-        index.status()
+    fn missing_status(&self) -> SearchStatus {
+        SearchStatus {
+            index_path: self.path.display().to_string(),
+            exists: false,
+            item_count: 0,
+            document_count: 0,
+            folder_count: 0,
+            file_count: 0,
+            last_indexed_at: None,
+        }
     }
 
     pub fn path(&self) -> &Path {
@@ -202,9 +196,7 @@ impl SearchIndex {
     }
 
     pub fn reindex_loaded(&self, loaded: &LoadedVault) -> Result<ReindexResponse> {
-        // Opening/configuring the database is operational, not evidence that
-        // its derived schema needs replacing. Only preparation may recover.
-        let mut connection = self.open_database()?;
+        let mut connection = self.open_recovering_corruption()?;
         prepare_reindex(&mut connection)?;
         let indexed_at = kataan_core::time::unix_timestamp_string();
         let transaction = connection.transaction()?;
@@ -429,8 +421,26 @@ impl SearchIndex {
     }
 
     pub fn status(&self) -> Result<SearchStatus> {
-        let connection = self.connect()?;
-        let counts = count_by_kind(&connection)?;
+        let Some(mut connection) = self.observer()? else {
+            return Ok(self.missing_status());
+        };
+        let transaction = connection.transaction()?;
+        self.status_from(&transaction)
+    }
+
+    // Status must never run the normal cache creation, migration or recovery path.
+    fn observer(&self) -> Result<Option<Connection>> {
+        if !self.path.try_exists()? {
+            return Ok(None);
+        }
+        Ok(Some(Connection::open_with_flags(
+            &self.path,
+            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+        )?))
+    }
+
+    fn status_from(&self, connection: &Connection) -> Result<SearchStatus> {
+        let counts = count_by_kind(connection)?;
         let count_of = |kind: &str| counts.get(kind).copied().unwrap_or(0);
 
         Ok(SearchStatus {
@@ -440,7 +450,7 @@ impl SearchIndex {
             document_count: count_of(Kind::Document.as_str()),
             folder_count: count_of(Kind::Folder.as_str()),
             file_count: count_of(Kind::File.as_str()),
-            last_indexed_at: metadata_value(&connection, "last_indexed_at")?,
+            last_indexed_at: metadata_value(connection, "last_indexed_at")?,
         })
     }
 
@@ -475,6 +485,8 @@ impl SearchIndex {
 mod cache_location;
 pub use cache_location::check_read_only_cache;
 mod files;
+pub use files::{read_standalone_text, standalone_files};
+pub mod freshness;
 mod sql;
 
 use sql::*;
@@ -729,36 +741,12 @@ mod tests;
 /// PDFs, the source, the JSON records — roughly half the text in a working
 /// vault, and none of it was searchable.
 fn file_items(loaded: &LoadedVault) -> Result<Vec<SearchItem>> {
-    let ignore = kataan_core::scan::ScanIgnore::load(&loaded.root, &loaded.index.scan)?;
-    let artifacts = kataan_core::ignore::VaultIgnore::load(&loaded.root)?;
-    let owned: std::collections::BTreeSet<PathBuf> = loaded
-        .documents
-        .values()
-        .flat_map(|record| [record.markdown_path.clone(), record.toml_path.clone()])
-        .collect();
-
     let mut items = Vec::new();
-    for relative in kataan_core::walk::vault_files(&loaded.root, &ignore)? {
-        let full = loaded.root.join(&relative);
-        // Apply serving visibility in addition to scan exclusions. Combining
-        // the pattern lists would let one policy's negations undo the other.
-        if artifacts.should_ignore_path(&full)
-            || owned.contains(&full)
-            || !files::is_indexable(&relative)
-        {
+    for relative in standalone_files(loaded)? {
+        if !files::is_indexable(&relative) {
             continue;
         }
-        // Read the head of the file, not all of it: one generated blob should
-        // not be able to dominate the index.
-        let Ok(metadata) = std::fs::metadata(&full) else {
-            continue;
-        };
-        if metadata.len() > files::MAX_INDEXED_FILE_BYTES {
-            continue;
-        }
-        // Binary content that slipped past the extension check reads as invalid
-        // UTF-8; skipping is better than indexing mojibake.
-        let Ok(body) = std::fs::read_to_string(&full) else {
+        let Ok(body) = files::read_text(&loaded.root, &relative) else {
             continue;
         };
         items.push(SearchItem::from_file(&relative, body));

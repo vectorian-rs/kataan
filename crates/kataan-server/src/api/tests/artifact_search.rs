@@ -24,6 +24,10 @@ async fn legacy_artifact_cache_cannot_leak_on_normal_http_search() {
     .unwrap();
     fs::write(root.join(".gitignore"), "private.txt\n").unwrap();
     let app = test_app(&root);
+    // Status can count legacy rows, but must not run the policy migration.
+    let prior: kataan_search::SearchStatus =
+        json_response(request(app.clone(), "GET", "/api/search/status").await).await;
+    assert!(prior.file_count >= 2);
     // No manual reindex and no explicit index-open in AppState's lazy handle.
     let response = request(app.clone(), "GET", "/api/search?q=privatetoken").await;
     assert_eq!(response.status(), StatusCode::OK);

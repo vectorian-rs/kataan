@@ -113,8 +113,17 @@ The `kataan-mcp` crate is a Model Context Protocol server speaking JSON-RPC over
 stdio (no SDK dependency). It is **read + write**:
 
 - Reads: `search`, `get_document`, `documents`, `list_folders`, `get_folder`,
-  `resolve_path`, `neighbors`, `subgraph`, `schema`, `vault_info` —
-  returning JSON.
+  `resolve_path`, `neighbors`, `subgraph`, `schema`, `vault_info` and
+  `read_file`. Folder listings include immediate standalone paths in `files`.
+  Listing a name is not a promise of text support. For eligible files use
+  `read_file({"path":"notes/source.txt","offset":0})`. The response includes
+  `path`, `offset`, `text`, `total_bytes` and `next_offset` (null at EOF).
+  Offsets must be UTF-8 byte boundaries. See [search](search.md) for exclusions.
+- Operations (also available with `--read-only`): `capabilities` returns
+  `version`, `read_only` and the effective `tools` list. `validate` returns
+  `ok` and `diagnostics` without repairs. `search_status` compares the derived
+  index with disk on demand; `search_reindex` rebuilds that cache, not the
+  authored vault indexes. These four tools take an empty object.
 - Model discovery: `schema` (per kataan kind *or* per vault document type) and
   `ontology` (types, predicates, and the type-level graph). Both are on HTTP and
   MCP; the CLI has `ontology` only.
@@ -132,11 +141,12 @@ JSON, never HTML — Markdown rendering lives only in `kataan-server`.
 
 ## What each surface exposes
 
-**Capability lives in `kataan-core`. HTTP and MCP are thin adapters that differ
-in presentation, not in what they can do.** Both read, both write, both go
-through the same validated mutation layer, and a query type is deserialized
-directly by each rather than assembled per surface — so the two cannot answer
-the same question differently.
+HTTP and MCP share query and mutation rules in `kataan-core` and keyword
+search in `kataan-search`. HTTP can reuse a loaded vault. Standalone MCP
+reloads the vault for structured queries and reads one record directly for
+`get_document`. Large loads read independent pairs in up to six workers,
+including the caller, without keeping a snapshot between requests. A read
+is not an atomic snapshot against another process editing multiple files.
 
 The divergences that remain are deliberate:
 
@@ -144,8 +154,9 @@ The divergences that remain are deliberate:
   raw file bytes, and `/watch`. Things a browser needs and an agent does not.
   Reads over MCP return JSON, never HTML: rendering lives only in
   `kataan-server`.
-- **MCP only** — no extra capability, but tighter *defaults*. Token economy is
-  the constraint: `subgraph` defaults to a 200-node ceiling over MCP where HTTP
+- **MCP** — tool discovery and effective capabilities, bounded UTF-8 pages,
+  compact search by default and an explicit disk comparison on search status.
+  `subgraph` defaults to a 200-node ceiling over MCP where HTTP
   allows the full 5000, because a whole-vault export is tens of thousands of
   tokens spent before an agent has read a word of it. Tool descriptions steer
   toward `neighbors` for a single document.
