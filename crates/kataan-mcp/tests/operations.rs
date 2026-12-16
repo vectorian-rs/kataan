@@ -216,6 +216,10 @@ fn folder_files_are_bounded_and_confined_even_when_visibility_changes() {
     ] {
         fs::write(root.join("notes").join(name), data).unwrap();
     }
+    // A malformed leaf is skipped by the document loader. Its sidecar must
+    // not become a standalone file as a result.
+    fs::write(root.join("notes/broken.md"), "broken").unwrap();
+    fs::write(root.join("notes/broken.toml"), "secret = [").unwrap();
     fs::write(tmp.path().join("outside.txt"), "secret").unwrap();
     #[cfg(unix)]
     {
@@ -233,6 +237,7 @@ fn folder_files_are_bounded_and_confined_even_when_visibility_changes() {
         "../outside.txt",
         "notes/../../outside.txt",
         "notes/index.toml",
+        "notes/broken.toml",
         "notes/INDEX.TOML",
         "notes/link.txt",
         "notes/hard.txt",

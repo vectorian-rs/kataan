@@ -88,7 +88,23 @@ pub fn standalone_files(
     let mut paths = kataan_core::walk::vault_files(&loaded.root, &ignore)?;
     paths.retain(|p| {
         let full = loaded.root.join(p);
-        !owned.contains(&full) && !artifacts.should_ignore_path(&full)
+        if owned.contains(&full) || artifacts.should_ignore_path(&full) {
+            return false;
+        }
+        // A malformed leaf is skipped by the loader. Neither half of its
+        // pair is a standalone artifact. Check on disk so case-insensitive
+        // filesystems also recognize alternate spellings of a sidecar.
+        let companion = match p.extension().and_then(|ext| ext.to_str()) {
+            Some(ext) if ext.eq_ignore_ascii_case("toml") => "md",
+            Some(ext) if ext.eq_ignore_ascii_case("md") => "toml",
+            _ => return true,
+        };
+        !loaded
+            .index
+            .type_folders
+            .values()
+            .any(|dir| p.starts_with(dir))
+            || !kataan_core::walk::is_regular_file(&full.with_extension(companion))
     });
     Ok(paths)
 }
