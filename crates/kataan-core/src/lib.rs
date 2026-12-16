@@ -22,6 +22,7 @@ pub mod title;
 pub mod types;
 pub mod validate;
 pub mod vault;
+pub mod views;
 pub mod walk;
 pub mod wire;
 pub mod write;

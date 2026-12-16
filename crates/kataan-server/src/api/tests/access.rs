@@ -37,6 +37,19 @@ async fn read_only_blocks_all_vault_writes_but_keeps_diagnostics_and_reads() {
             .status(),
         StatusCode::OK
     );
+    for path in [
+        "/api/search?compact=true",
+        "/api/ontology?summary=true",
+        "/api/ontology?predicate=derived_from",
+        "/api/ontology?relationships_for=note",
+        "/api/graph/subgraph?summary=true",
+    ] {
+        assert_eq!(
+            request(app.clone(), "GET", path).await.status(),
+            StatusCode::OK,
+            "{path}"
+        );
+    }
     let health: Value = json_response(request(app.clone(), "GET", "/api/health").await).await;
     assert!(health["last_validation_ok"].is_null());
     fs::write(root.join("notes/broken.toml"), "invalid = ").unwrap();

@@ -99,7 +99,8 @@ GET  /api/documents?type=&status=&labels=&ids=&path_prefix=&linked_to=&predicate
      # `ids` and `labels` take a comma-separated list here and a JSON array over
      # MCP; both surfaces deserialize the same query type, so nothing else differs.
 GET  /api/graph/neighbors?id=<canonical-id>&predicate=<predicate>&direction=out|in|both
-GET  /api/graph/subgraph?types=<comma-separated>&predicates=<comma-separated>&limit=
+GET  /api/graph/subgraph?types=<comma-separated>&predicates=<comma-separated>&limit=&summary=
+GET  /api/ontology
 GET  /api/schema/document
 GET  /api/schema/folder-index
 GET  /api/schema/vault
@@ -110,7 +111,7 @@ GET  /api/schema/edge-predicate
 
 File previews are size-limited: `/api/file` and `/api/file/highlight` serve text content up to 10 MB, and `/api/file/raw` serves binary content (SVG, PDF) up to 50 MB. Larger files return an error.
 
-Keyword full-text search:
+Keyword full-text search (add `compact=true` to skip aggregate facets):
 
 ```txt
 GET  /api/search?q=<query>&kind=&type=&status=&facet=&path_prefix=&limit=&offset=
@@ -220,8 +221,10 @@ Choosing a read tool:
 - For a path to a document or its sidecar, `resolve_path` gives the ID.
 - For graph size only, `subgraph({"summary":true})` returns `node_count` and
   `link_count`. Use `types` to restrict nodes and `predicates` to restrict links.
-  Normal exports default to 200 nodes, counts to 5,000. Both refuse rather
-  than truncate above `limit` or the hard caps (5,000 nodes, 20,000 links).
+  HTTP equivalent: `GET /api/graph/subgraph?types=note,raw&summary=true` for
+  those two types. MCP exports default to 200 nodes; HTTP exports and both
+  count views default to 5,000. All refuse rather than truncate above
+  `limit` or the hard caps (5,000 nodes, 20,000 links).
   For one document use `neighbors`; for large exports prefer the CLI.
 
 Note the UI route for a document is simply its canonical id
@@ -241,8 +244,9 @@ The default (`compact:true`) skips aggregate count queries and omits only
 top-level `facets`. Hit order, snippets, per-hit facets, filters and paging
 are unchanged. **If your client reads aggregate counts**, explicitly pass
 `compact:false` for counts across all matches, not just this page. This also
-works on servers with the previous full-response default. HTTP search always
-includes counts; it does not accept `compact`.
+works on servers with the previous full-response default. HTTP search keeps
+aggregate counts by default. For the same compact hits as MCP, request
+`GET /api/search?q=pilot&limit=5&compact=true`.
 
 For both `documents` and `search`, use positive page sizes and literal,
 case-sensitive path prefixes. A trailing slash is optional. Unknown keys are
@@ -534,7 +538,14 @@ kataan's own kinds, and returns that type's `[nodes.*]` declaration — which
 fields are required and what type each must be — plus a `toml_template` with
 every required field already present at the right TOML shape.
 
-For MCP ontology discovery, choose one selector:
+For ontology discovery, choose one selector. Use the same key and value as
+an HTTP query parameter or an MCP argument:
+
+```http
+GET /api/ontology?summary=true
+GET /api/ontology?predicate=derived_from
+GET /api/ontology?relationships_for=note
+```
 
 - `ontology({"summary":true})` lists type and declared predicate names only.
 - `ontology({"predicate":"derived_from"})` returns one rule, including its
@@ -542,7 +553,8 @@ For MCP ontology discovery, choose one selector:
 - `ontology({"relationships_for":"note"})` returns `edges` allowing that
   type at either endpoint, including inherited and wildcard permissions.
 
-Unknown names are errors. With no arguments `ontology({})` still gives the
+Unknown names, misspelled parameters and conflicting selectors are errors
+(HTTP 400). With no arguments, `GET /api/ontology` and `ontology({})` return the
 full model:
 
 - `types` — each with `folders`, `extends`, `required`, `fields`, and how many

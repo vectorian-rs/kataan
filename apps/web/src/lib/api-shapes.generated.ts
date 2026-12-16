@@ -111,6 +111,12 @@ export const foldersResponse = object({
 });
 export type FoldersResponse = Infer<typeof foldersResponse>;
 
+export const graphSummary = object({
+  link_count: number,
+  node_count: number,
+});
+export type GraphSummary = Infer<typeof graphSummary>;
+
 export const healthResponse = object({
   last_validation_ok: optional(boolean),
   loaded: boolean,
@@ -201,6 +207,12 @@ export const ontologyResponse = object({
 });
 export type OntologyResponse = Infer<typeof ontologyResponse>;
 
+export const ontologySummary = object({
+  predicates: array(string),
+  types: array(string),
+});
+export type OntologySummary = Infer<typeof ontologySummary>;
+
 export const searchReindexResponse = object({
   document_count: number,
   file_count: number,
@@ -212,6 +224,11 @@ export const searchReindexResponse = object({
 });
 export type SearchReindexResponse = Infer<typeof searchReindexResponse>;
 
+export const relationshipRules = object({
+  edges: array(ontologyEdge),
+});
+export type RelationshipRules = Infer<typeof relationshipRules>;
+
 export const resolveResponse = object({
   folder: string,
   id: string,
@@ -219,12 +236,6 @@ export const resolveResponse = object({
   type_folder: string,
 });
 export type ResolveResponse = Infer<typeof resolveResponse>;
-
-export const searchFacetCount = object({
-  count: number,
-  facet: string,
-});
-export type SearchFacetCount = Infer<typeof searchFacetCount>;
 
 export const searchMode = literals('keyword');
 export type SearchMode = Infer<typeof searchMode>;
@@ -245,6 +256,19 @@ export const searchResult = object({
   type: optional(string),
 });
 export type SearchResult = Infer<typeof searchResult>;
+
+export const searchPage = object({
+  mode: searchMode,
+  query: string,
+  results: array(searchResult),
+});
+export type SearchPage = Infer<typeof searchPage>;
+
+export const searchFacetCount = object({
+  count: number,
+  facet: string,
+});
+export type SearchFacetCount = Infer<typeof searchFacetCount>;
 
 export const searchResponse = object({
   facets: array(searchFacetCount),

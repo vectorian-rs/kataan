@@ -246,8 +246,6 @@ Empty query may return recent or all indexed items with filters applied, but thi
 
 ## Server API
 
-Add endpoints:
-
 ```txt
 GET  /api/search?q=...
 GET  /api/search/status
@@ -257,16 +255,22 @@ POST /api/search/reindex
 Optional query params:
 
 ```txt
-kind=document|folder
+kind=document|folder|file
 type=project
 status=active
 facet=company-x
 path_prefix=projects/company-x
 limit=20
 offset=0
+compact=true|false
 ```
 
-Response shape:
+HTTP includes aggregate facet counts across all matching results by default.
+`GET /api/search?q=pilot&limit=5&compact=true` skips the count queries and
+omits only the top-level `facets`. The order, scores, snippets and per-hit
+facets are unchanged. MCP defaults to compact; send `compact:false` for counts.
+
+Default HTTP response shape:
 
 ```ts
 type SearchResponse = {
@@ -277,7 +281,7 @@ type SearchResponse = {
 };
 
 type SearchResult = {
-  kind: 'document' | 'folder';
+  kind: 'document' | 'folder' | 'file';
   id?: string;
   path: string;
   title?: string;
