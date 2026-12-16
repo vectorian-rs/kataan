@@ -5,25 +5,32 @@ update knowledge, whether they use MCP or REST. Keep Markdown and TOML as the
 source of truth. Share query semantics, validation and permissions across the
 two interfaces without requiring a running HTTP server for standalone MCP.
 
-## 1. Review lookup quality independently
+## 1. Check what agents can answer, not just what they can retrieve
 
-[PR #53](https://github.com/vectorian-rs/kataan/pull/53) is still a draft.
-Its readable fallback titles made 121 of 131 label-only records discoverable
-in the top five, up from 18. First-alias successes held at 702 of 723. Those
-are self-lookups using each build's displayed names, **not** a fixed-query
-ranking comparison. Explicit subtype filters returned matching sets over
-both transports (34 inclusive and six exact in one hierarchy).
+[PR #53](https://github.com/vectorian-rs/kataan/pull/53) separates names from
+labels and adds explicit subtype filters. The [lookup checks](../eval/retrieval/lookup.md)
+exercise both HTTP and MCP, including ambiguous names, folder indexes outside
+the usual directory, paging, facet counts and cache upgrades.
+
+On one 1,127-document copy, the target appeared in the first five hits for
+121 of 131 label-only records, up from 18. First-alias successes held at
+702 of 723. No previously successful target was lost. These are self-lookups
+using each build's displayed names, **not** a fixed-query ranking comparison.
+In the presentation hierarchy, lists and search returned the same 34 IDs
+with `include_subtypes=true` and the same six with `false`. Omission still
+means inclusive lists and exact search.
 
 [PR #51](https://github.com/vectorian-rs/kataan/pull/51) was closed without
 merging the experimental framework. Keep its [questions and evidence key](https://github.com/vectorian-rs/kataan/blob/52ff60c9b8dd638ad016f9006014e6248e93039d/eval/retrieval/README.md)
 as research, not a mandatory inference job or a prerequisite for #53.
 
-The scripted routes found enough evidence for all 20 questions on both builds.
-But in the [local model trial](https://github.com/vectorian-rs/kataan/pull/51#issuecomment-7772695898),
-the guided agent lost its only supported answer and made new unsupported
-claims. In a [controlled replay](https://github.com/vectorian-rs/kataan/pull/53#issuecomment-7772701573),
-changing advertised schemas changed a citation despite identical evidence.
-The model non-regression criterion remains unmet.
+**Open: independent answer quality.** In the [repeat after #58](https://github.com/vectorian-rs/kataan/pull/53#issuecomment-7789352212),
+scripted routes retrieved enough evidence for 20/20 questions on both builds.
+The guided local model again lost its only supported answer and gave three
+new unsupported answers. On R3 it retrieved the right relation but added a
+nonexistent prefix to the cited ID. An [earlier crossover](https://github.com/vectorian-rs/kataan/pull/53#issuecomment-7772701573)
+changed the citation by changing only the advertised schemas. That makes
+citation handling worth testing; it does not excuse the regression.
 
 Repeat with a capable agent using native MCP calls. Compare the same snapshot,
 permissions, cache conditions, questions and instructions in fresh sessions.
@@ -41,31 +48,40 @@ answer quality.
 
 ## 2. Keep the two interfaces aligned
 
-[PR #57](https://github.com/vectorian-rs/kataan/pull/57) added compact search,
-focused ontology views and graph counts to HTTP. Match filters and projections,
-not defaults: MCP omits aggregate facets by default; HTTP includes them.
-Test both against identical data and reject unsupported selectors.
+[Compact MCP search](https://github.com/vectorian-rs/kataan/pull/55) and
+[smaller schemas and responses](https://github.com/vectorian-rs/kataan/pull/56)
+reduced discovery and result size. [PR #57](https://github.com/vectorian-rs/kataan/pull/57)
+added compact search, focused ontology views and graph counts to HTTP. Match
+filters and projections, not defaults: MCP omits aggregate facets by default;
+HTTP includes them. Test both against identical data and reject unsupported
+selectors.
 
-Keep the remaining changes together in one independent PR, reviewable by commit:
+[PR #58](https://github.com/vectorian-rs/kataan/pull/58) merged three changes:
 
 - [Schema constraints](kataan-format.md#conditional-presence-and-unique-identifiers)
-  cover conditional presence and exact-value uniqueness. Keep offline checks
-  and pre-write validation aligned. Uniqueness is not a concurrent writer lock.
+  cover conditional presence and exact-value uniqueness in validation and
+  before writes. This closed #37 and #38. Uniqueness does not lock writers.
 - [MCP operations](kataan-operations.md) expose effective permissions,
   validation, standalone file pages, search status and search-only reindex.
-  Status must not silently repair a cache. Keep explicit source comparisons
-  off the ordinary search path. Do not equate validation with repair.
-- Speed up fresh loads first. Avoid keeping old records when a new load fails,
-  files become unreadable, or edits preserve both length and modification time.
+  Status observes the cache without repairing it. Only explicit MCP status
+  checks compare indexed content with current sources, not ordinary searches.
+- Large vaults load sidecars in bounded parallel batches without retaining
+  old snapshots. The same standalone file rules govern MCP reads and indexing.
 
-On an isolated 1,127-document copy, 25 warm calls per operation in persistent
-read-only release MCP sessions gave these local medians:
+Two paired runs on an isolated 1,127-document copy gave these local medians
+in milliseconds (25 warm calls per operation in persistent read-only release
+MCP sessions; before → after #58):
 
-| Operation | Baseline | Bounded parallel load and filtered walk |
+| Operation | Run 1 | Run 2 |
 | --- | ---: | ---: |
-| Five projects | 112 ms | 50 ms |
-| Neighbors | 110 ms | 48 ms |
-| Individual document | 0.16 ms | 0.16 ms |
+| Five projects | 112 → 50 | 176 → 77 |
+| Neighbors | 110 → 48 | 171 → 75 |
+| Individual document | 0.16 → 0.16 | 1.13 → 0.70 |
+| Keyword search | 10.5 → 10.7 | 14.6 → 17.2 |
+
+Structured reads took less than half the time in both runs. Keyword search
+did not get faster. The file policy excluded one NUL-containing file; only
+scores changed among the five hits compared.
 
 The sub-10-ms target for structured queries is still open. Measure again
 before retaining state. Test permission changes, concurrent readers and
@@ -107,9 +123,12 @@ Once the relevant PRs have merged and deployment is authorized:
    MCP server and HTTP server.
 2. Verify which executables the shell and configured clients actually resolve.
 3. Restart the affected services and MCP clients.
-4. Check runtime capabilities, permissions and search freshness. Refresh the
-   derived index after a file-policy or naming upgrade. A build alone does
-   not update installed executables or running processes.
+4. Check runtime capabilities and permissions. After #58 expect 16 read-only
+   tools or 21 writable tools. Check the actual schemas for #53's subtype
+   option, not just the version string. Refresh HTTP search with
+   `POST /api/search/reindex` after file-policy or title changes, then check
+   freshness. Do not rebuild authored folder indexes for a search upgrade.
+   A build alone does not update installed executables or running processes.
 5. Repeat the benchmark and known-item lookups on an isolated copy of the real
    vault. Record the revision, snapshot, cache conditions and cohort sizes so
    future comparisons are reproducible.
