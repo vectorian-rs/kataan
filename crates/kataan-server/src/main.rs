@@ -5,7 +5,7 @@ use tracing::{error, info};
 use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt, EnvFilter};
 
 mod api;
-mod freshness;
+use kataan_search::freshness;
 mod ignore;
 #[cfg(test)]
 mod shapes;

@@ -62,7 +62,7 @@ pub(crate) fn is_recoverable_preparation_error(error: &anyhow::Error) -> bool {
 }
 
 const ARTIFACT_POLICY_KEY: &str = "artifact_ignore_policy";
-const ARTIFACT_POLICY: &str = "gitignore-v1";
+const ARTIFACT_POLICY: &str = "standalone-v2";
 
 /// Old file rows may contain text now hidden by the serving policy. Retire them
 /// before any read or incremental write, even when a startup rebuild fails.

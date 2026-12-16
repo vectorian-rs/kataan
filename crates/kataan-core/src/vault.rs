@@ -231,7 +231,7 @@ impl Vault {
         &self,
         ignore: &crate::scan::ScanIgnore,
     ) -> Result<Vec<DocumentRecord>> {
-        let mut documents = Vec::new();
+        let mut entries = Vec::new();
         for folder in self.index.type_folders.values() {
             // Untrusted: a cloned vault could point a type folder outside its
             // own tree. `validate` reports this; loading simply skips it.
@@ -240,15 +240,17 @@ impl Vault {
             }
             let folder_path = self.root.join(folder);
             if crate::walk::is_regular_dir(&folder_path) {
-                for entry in walk_type_folder(&self.root, folder, ignore)? {
-                    match self.load_entry(&entry) {
-                        Ok(document) => documents.push(document),
-                        Err(Error::TomlParse { .. }) if !entry.is_folder_index() => continue,
-                        Err(error) => return Err(error),
+                match walk_type_folder(&self.root, folder, ignore) {
+                    Ok(batch) => entries.extend(batch),
+                    Err(error) => {
+                        // As in the serial walk, errors in earlier folders win.
+                        self.read_entries(&entries)?;
+                        return Err(error);
                     }
                 }
             }
         }
+        let mut documents = self.read_entries(&entries)?;
         documents.sort_by(|left, right| left.id.cmp(&right.id));
         Ok(documents)
     }
@@ -333,6 +335,50 @@ impl Vault {
             toml_path,
         };
         self.load_entry(&entry)
+    }
+
+    // Reading and parsing independent sidecars dominates large vault loads. Keep
+    // small loads serial, bound fan-out, and consume results in discovery order
+    // (including which malformed entry reports an error first). Never retain a
+    // snapshot across calls: changes to files, rules and permissions apply now.
+    fn read_entries(&self, entries: &[VaultEntry]) -> Result<Vec<DocumentRecord>> {
+        let read = |batch: &[VaultEntry]| {
+            let mut documents = Vec::with_capacity(batch.len());
+            for entry in batch {
+                match self.load_entry(entry) {
+                    Ok(document) => documents.push(document),
+                    Err(Error::TomlParse { .. }) if !entry.is_folder_index() => continue,
+                    Err(error) => return Err(error),
+                }
+            }
+            Ok(documents)
+        };
+        let workers = (entries.len() / 96).min(6);
+        if workers < 2 {
+            return read(entries);
+        }
+        let workers = workers.min(std::thread::available_parallelism().map_or(1, usize::from));
+        std::thread::scope(|scope| {
+            let mut chunks = entries.chunks(entries.len().div_ceil(workers));
+            let first = chunks.next().unwrap();
+            let handles = chunks
+                .map(|batch| {
+                    // If the process cannot start another worker, read that
+                    // batch on the caller instead of failing a valid query.
+                    let handle =
+                        std::thread::Builder::new().spawn_scoped(scope, move || read(batch));
+                    (batch, handle)
+                })
+                .collect::<Vec<_>>();
+            let mut documents = read(first)?;
+            for (batch, handle) in handles {
+                documents.extend(match handle {
+                    Ok(worker) => worker.join().unwrap()?,
+                    Err(_) => read(batch)?,
+                });
+            }
+            Ok(documents)
+        })
     }
 
     fn load_entry(&self, entry: &VaultEntry) -> Result<DocumentRecord> {

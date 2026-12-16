@@ -152,6 +152,8 @@ function fieldTable(fields: [string, FieldSchema][], required: string[]) {
       const notes = document.createElement('td');
       notes.className = 'muted';
       const parts: string[] = [];
+      if (field.unique) parts.push('unique across documents');
+      if (field.required_unless) parts.push(`required unless ${field.required_unless} exists`);
       if (field.to && field.to.length > 0) {
         parts.push(`→ ${field.to.join(', ')}`);
       }

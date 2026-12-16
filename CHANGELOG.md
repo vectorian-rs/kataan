@@ -25,6 +25,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Standalone MCP adds `capabilities`, `validate`, `search_status`,
+  `search_reindex` and `read_file`, including in read-only mode. `get_folder`
+  lists standalone paths. Large vault loads use bounded parallel reads.
+- Search status no longer initializes or repairs SQLite caches. Reindex after
+  upgrading: old standalone file rows are retired on normal access. Search and
+  MCP file reads now exclude NUL-containing text and, on Unix, hard links.
+- Node fields support `required_unless` for conditional presence and `unique`
+  across IDs of one type. Document creation and edits now refuse an unreadable
+  ontology instead of silently bypassing field checks.
+
 - HTTP supports the same focused reads as MCP: `compact=true` on search,
   `summary=true` on subgraph and ontology, and `predicate` or `relationships_for`
   on ontology. Omit these options to keep the full responses.

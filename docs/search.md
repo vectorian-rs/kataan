@@ -113,15 +113,21 @@ documents and folders. A file is indexed when all of these hold:
 - It is not a generated lockfile (`Cargo.lock`, `package-lock.json`,
   `bun.lock`, …). These are large, they change constantly, and no one has ever
   wanted one as a search result.
-- It is under 1 MiB and decodes as UTF-8. The cap keeps a single stray dump
-  from dominating the index; the decode check is what actually excludes
-  binaries whose extension slipped through.
+- It is at most 1 MiB, valid UTF-8 and free of NUL bytes. Search and MCP
+  `read_file` use the same bounded reader. Unix opens each component without
+  following symlinks and rejects files with multiple hard links. Other platforms
+  rely on the regular-file walk, without those additional Unix checks.
 - It is not part of a document pair. A document's own `.md` and `.toml` are
   already indexed as the document, and indexing them again would return the
   same content twice under two kinds.
 
 Ignore rules (`.gitignore`-style, plus the vault's own ignores) apply, so
 `node_modules`, `target`, and `.git` never reach the walk.
+
+**Upgrade:** the first normal search or incremental refresh retires standalone
+file rows from older policies, not document or folder rows. Reindex to restore
+eligible files. Removing rows may change relevance scores. After ignore changes
+reindex promptly: existing cached snippets can outlive a file's visibility.
 
 Indexed for each file: filename as the title, vault-relative path, extension,
 containing folder ancestors, and the full text.
@@ -337,7 +343,18 @@ when the old cache is readable. An inaccessible database can itself return an
 HTTP error. Watcher observations are conservative, not a cross-process guarantee:
 notifications can lag, include local writes or be missed. Check `/api/watch` for
 watcher errors. Read known IDs directly to confirm evidence. MCP rebuilds on
-startup; restart it after external changes. It does not subscribe to HTTP status.
+startup and has no watcher. In standalone MCP:
+
+- `search_status({})` adds a comparison of the current document and standalone
+  file projections with a SQLite read snapshot. This can scan the entire vault;
+  ordinary searches do not. A mismatch or failed comparison invalidates freshness.
+  This is not a test of SQLite integrity, ranking, or the separate facet table.
+- `search_reindex({})` refreshes from disk, including in read-only mode. Only a
+  successful full rebuild in this process clears stale or failed warnings.
+  This does not update another process's freshness state.
+
+Neither transport's status request initializes a missing index, migrates old
+rows or repairs a corrupt database. A database read error can fail the call.
 
 ### Reindex command
 

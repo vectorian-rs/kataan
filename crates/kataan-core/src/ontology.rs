@@ -5,6 +5,9 @@ use serde::{Deserialize, Serialize};
 
 use crate::{diagnostic::Diagnostic, diagnostic_codes as codes, Error, Result};
 
+mod constraints;
+pub(crate) use constraints::UniqueValues;
+
 pub const ONTOLOGY_FILE: &str = "ontology.toml";
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
@@ -33,6 +36,10 @@ pub struct NodeSchema {
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct FieldSchema {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub required_unless: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub unique: Option<bool>,
     pub r#type: FieldType,
     /// Element type, for `array`.
     pub items: Option<FieldType>,
@@ -271,6 +278,7 @@ impl Ontology {
         }
 
         for (type_name, schema) in &self.nodes {
+            diagnostics.extend(schema.constraint_errors(type_name));
             for (field, definition) in &schema.fields {
                 if definition.r#type == FieldType::Array && definition.items.is_none() {
                     diagnostics.push(
@@ -443,6 +451,8 @@ impl FieldSchema {
                 // An array's `fields` describe each *element*, so an array of
                 // tables is declarable without a second recursive type.
                 let element = FieldSchema {
+                    required_unless: None,
+                    unique: None,
                     r#type: item_type,
                     items: None,
                     to: self.to.clone(),
@@ -638,8 +648,18 @@ pub fn validate_node_fields(
     }
 
     for (field, field_schema) in &schema.fields {
-        // Absent is fine unless `required` said otherwise, handled above.
         let Some(value) = field_value(field) else {
+            if let Some(path) = &field_schema.required_unless {
+                if !schema.required.contains(field) && !constraints::present(&own, path) {
+                    diagnostics.push(Diagnostic::error(
+                        codes::MISSING_REQUIRED_FIELD,
+                        format!(
+                            "type `{}` requires `{field}` unless `{path}` is present",
+                            metadata.r#type
+                        ),
+                    ));
+                }
+            }
             continue;
         };
         match field_schema.check(field, value) {

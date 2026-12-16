@@ -898,6 +898,7 @@ dependencies = [
  "blake3",
  "kataan-core",
  "rusqlite",
+ "rustix",
  "schemars",
  "serde",
  "serde_json",

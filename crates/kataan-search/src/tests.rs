@@ -289,6 +289,10 @@ fn a_corrupt_index_is_rebuilt_rather_than_failing_forever() {
     // Truncate the cache to garbage, as an interrupted write would.
     std::fs::write(&path, b"this is not a database").unwrap();
 
+    // HTTP status must not silently perform the repair itself.
+    assert!(SearchIndex::status_at_path(&path).is_err());
+    assert_eq!(fs::read(&path).unwrap(), b"this is not a database");
+
     // Opening recreates it instead of returning "file is not a database"
     // forever at a cache path the user cannot find.
     let reopened = SearchIndex::open(&path).unwrap();
