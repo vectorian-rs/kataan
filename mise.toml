@@ -94,6 +94,14 @@ run = [
   "cargo install --locked --path crates/kataan-mcp --force",
 ]
 
+[tasks.check-lookup]
+description = "Exercise HTTP and MCP lookup contracts against a disposable vault (Python 3.10+)"
+depends = ["build-web"]
+run = [
+  "cargo build --locked --workspace --bins",
+  "python3 -B eval/retrieval/lookup.py",
+]
+
 [tasks.check-release]
 description = "Prove the release binary actually carries the web UI"
 # `rust-embed` reads `apps/web/dist` from disk in debug and bakes it in with
@@ -126,6 +134,8 @@ run = [
   # The workspace tests below already include the CLI and MCP examples.
   "bun scripts/check-docs.mjs",
   "cargo test --locked",
+  "cargo build --locked --workspace --bins",
+  "python3 -B eval/retrieval/lookup.py",
   "cargo clippy --locked --all-targets -- -D warnings",
   # The API-only build has its own `#[cfg]` paths (the `/` explainer, the
   # startup hint). Nothing else compiles them, so they rot silently.

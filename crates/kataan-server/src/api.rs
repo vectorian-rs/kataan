@@ -339,10 +339,14 @@ pub async fn search(
 ) -> Result<Json<kataan_search::SearchView>, ApiError> {
     // SQLite is a blocking API however small the query.
     blocking(move || {
+        let loaded = read_loaded_vault(&state)?;
         state
             .search
-            .search_view(&query, false)
-            .map_err(ApiError::from)
+            .search_view(&query, false, Some(&loaded.type_registry))
+            .map_err(|error| match error.downcast::<kataan_core::Error>() {
+                Ok(core) => core_error(core),
+                Err(other) => ApiError::from(other),
+            })
     })
     .await
     .map(Json)
@@ -404,7 +408,7 @@ pub async fn folders(State(state): State<AppState>) -> Result<Json<FoldersRespon
             folder: folder.clone(),
             name: Some(
                 record
-                    .and_then(document_name)
+                    .map(kataan_core::vault::DocumentRecord::title)
                     .unwrap_or_else(|| title_from_id(folder)),
             ),
             icon: loaded

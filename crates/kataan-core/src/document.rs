@@ -40,13 +40,8 @@ pub struct DocumentMetadata {
     pub extra: BTreeMap<String, toml::Value>,
 }
 
-/// The human display name derived from a document's metadata: the first alias,
-/// else the first label. Callers layer their own fallbacks (e.g. a title from
-/// the id, or a markdown heading) on top of this shared precedence.
+/// The authored display name, if any. Labels classify, not identify.
+/// For a title with an ID fallback use [crate::vault::DocumentRecord::title].
 pub fn display_name(metadata: &DocumentMetadata) -> Option<String> {
-    metadata
-        .aliases
-        .first()
-        .cloned()
-        .or_else(|| metadata.labels.first().cloned())
+    metadata.aliases.first().cloned()
 }

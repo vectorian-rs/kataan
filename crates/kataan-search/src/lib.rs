@@ -4,10 +4,7 @@ use std::{
 };
 
 use anyhow::{Context, Result};
-use kataan_core::{
-    title::title_from_id,
-    vault::{DocumentRecord, LoadedVault},
-};
+use kataan_core::vault::{DocumentRecord, LoadedVault};
 use rusqlite::{params, Connection};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -19,9 +16,13 @@ pub struct SearchQuery {
     pub q: Option<String>,
     /// document, folder or file. Folder indexes can represent entities. Files have paths, not ids.
     pub kind: Option<String>,
-    /// Exact type only; documents includes subtypes.
+    /// Document type; exact by default.
     #[serde(rename = "type")]
     pub type_filter: Option<String>,
+    /// With type: true also matches descendants.
+    #[serde(default, deserialize_with = "kataan_core::wire::present_or_absent")]
+    #[schemars(with = "bool")]
+    pub include_subtypes: Option<bool>,
     /// Restrict to a status.
     pub status: Option<String>,
     /// Restrict to a facet.
@@ -344,16 +345,31 @@ impl SearchIndex {
         Ok(true)
     }
 
-    pub fn search_view(&self, query: &SearchQuery, default_compact: bool) -> Result<SearchView> {
+    pub fn search_view(
+        &self,
+        query: &SearchQuery,
+        default_compact: bool,
+        registry: Option<&kataan_core::types::TypeRegistry>,
+    ) -> Result<SearchView> {
         if query.compact.unwrap_or(default_compact) {
-            self.search_compact(query).map(SearchView::Compact)
+            self.search_inner(query, false, registry)
+                .map(|(page, _)| SearchView::Compact(page))
         } else {
-            self.search(query).map(SearchView::Full)
+            self.search_with_types(query, registry)
+                .map(SearchView::Full)
         }
     }
 
     pub fn search(&self, query: &SearchQuery) -> Result<SearchResponse> {
-        let (page, facets) = self.search_inner(query, true)?;
+        self.search_with_types(query, None)
+    }
+
+    pub fn search_with_types(
+        &self,
+        query: &SearchQuery,
+        registry: Option<&kataan_core::types::TypeRegistry>,
+    ) -> Result<SearchResponse> {
+        let (page, facets) = self.search_inner(query, true, registry)?;
         Ok(SearchResponse {
             query: page.query,
             mode: page.mode,
@@ -363,13 +379,14 @@ impl SearchIndex {
     }
 
     pub fn search_compact(&self, query: &SearchQuery) -> Result<SearchPage> {
-        self.search_inner(query, false).map(|(page, _)| page)
+        self.search_inner(query, false, None).map(|(page, _)| page)
     }
 
     fn search_inner(
         &self,
         query: &SearchQuery,
         count_facets: bool,
+        registry: Option<&kataan_core::types::TypeRegistry>,
     ) -> Result<(SearchPage, Vec<SearchFacetCount>)> {
         let connection = self.connect()?;
         let raw_query = query.q.as_deref().unwrap_or_default().trim().to_owned();
@@ -379,7 +396,7 @@ impl SearchIndex {
         // reads a negative OFFSET as 0 — so a client with an arithmetic bug
         // silently re-reads the first page forever.
         let offset = query.offset.unwrap_or(0).min(i64::MAX as usize);
-        let filters = SearchFilters::from_query(query);
+        let filters = SearchFilters::from_query(query, registry)?;
 
         let rows = match (&fts_query, raw_query.is_empty()) {
             (Some(fts_query), _) => search_fts(&connection, fts_query, &filters, limit, offset)?,
@@ -603,7 +620,7 @@ impl SearchItem {
         };
         let id = record.id.as_str().to_owned();
         let path = kataan_core::walk::relative_slug(&loaded.root, &record.markdown_path);
-        let title = document_title(record, markdown);
+        let title = Some(first_markdown_heading(markdown).unwrap_or_else(|| record.title()));
         let extension = record
             .markdown_path
             .extension()
@@ -663,12 +680,6 @@ fn fts_query_for(query: &str) -> Option<String> {
 
 fn blank_as_none(value: Option<&str>) -> Option<&str> {
     value.map(str::trim).filter(|trimmed| !trimmed.is_empty())
-}
-
-fn document_title(record: &DocumentRecord, markdown: &str) -> Option<String> {
-    first_markdown_heading(markdown)
-        .or_else(|| kataan_core::document::display_name(&record.metadata))
-        .or_else(|| Some(title_from_id(record.id.as_str())))
 }
 
 fn first_markdown_heading(markdown: &str) -> Option<String> {

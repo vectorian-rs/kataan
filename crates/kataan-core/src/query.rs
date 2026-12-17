@@ -12,10 +12,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
 
-use crate::{
-    document::display_name, id::CanonicalId, title::title_from_id, vault::LoadedVault, wire::Csv,
-    Error, Result,
-};
+use crate::{id::CanonicalId, vault::LoadedVault, wire::Csv, Error, Result};
 
 /// Which direction to follow edges in.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -158,9 +155,17 @@ pub struct DocumentQuery {
     )]
     #[schemars(length(min = 1))]
     pub ids: Csv,
-    /// Includes subtypes.
+    /// Document type; includes subtypes by default.
     #[serde(default)]
     pub r#type: Option<String>,
+    /// With type: false for exact matches, true for descendants too.
+    #[serde(
+        default,
+        deserialize_with = "crate::wire::present_or_absent",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[schemars(with = "bool")]
+    pub include_subtypes: Option<bool>,
     /// Match this status.
     #[serde(default)]
     pub status: Option<String>,
@@ -280,6 +285,14 @@ pub fn documents(vault: &LoadedVault, query: &DocumentQuery) -> Result<DocumentP
             "predicate and direction require linked_to".to_owned(),
         ));
     }
+    let types = query
+        .include_subtypes
+        .map(|include| {
+            vault
+                .type_registry
+                .lookup_types(query.r#type.as_deref(), include)
+        })
+        .transpose()?;
     let chose_limit = query.limit.is_some();
     let limit = query.limit.unwrap_or(DEFAULT_DOCUMENT_LIMIT);
     if limit > MAX_DOCUMENT_LIMIT {
@@ -357,17 +370,19 @@ pub fn documents(vault: &LoadedVault, query: &DocumentQuery) -> Result<DocumentP
             let Some(record) = vault.documents.get(*id) else {
                 return false;
             };
-            // Subtypes answer a query for their supertype, so `--type company`
-            // returns customers too. Without `extends` in play this is an
-            // equality test.
-            query
-                .r#type
+            let kind = record.metadata.r#type.as_str();
+            types.as_ref().map_or_else(
+                || {
+                    query
+                        .r#type
+                        .as_ref()
+                        .is_none_or(|ty| vault.type_registry.is_a(kind, ty))
+                },
+                |allowed| allowed.contains(kind),
+            ) && query
+                .status
                 .as_ref()
-                .is_none_or(|ty| vault.type_registry.is_a(&record.metadata.r#type, ty))
-                && query
-                    .status
-                    .as_ref()
-                    .is_none_or(|status| record.metadata.status.as_ref() == Some(status))
+                .is_none_or(|status| record.metadata.status.as_ref() == Some(status))
                 && query
                     .labels
                     .as_slice()
@@ -539,7 +554,7 @@ fn summarize_record(id: &CanonicalId, record: &crate::vault::DocumentRecord) -> 
     DocumentSummary {
         id: id.as_str().to_owned(),
         r#type: record.metadata.r#type.clone(),
-        title: display_name(&record.metadata).unwrap_or_else(|| title_from_id(id.as_str())),
+        title: record.title(),
         status: record.metadata.status.clone(),
         labels: record.metadata.labels.clone(),
         is_folder_index: record.is_folder_index,

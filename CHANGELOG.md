@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Lookup
+
+- HTTP and MCP `documents` and `search` accept `include_subtypes` with a declared
+  type. Omission preserves inclusive document listings and exact search.
+- Summary titles now use the first alias or humanized ID leaf rather than
+  a label. Search still prefers Markdown headings. Reindex search after
+  upgrading; title order and relevance can change. IDs and labels are intact.
+
 ### Breaking changes
 
 - MCP `search` now omits top-level `facets` by default. Clients using aggregate

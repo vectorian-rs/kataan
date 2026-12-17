@@ -36,6 +36,12 @@ pub struct DocumentRecord {
 }
 
 impl DocumentRecord {
+    /// A summary must not read Markdown. A folder index has its folder's ID.
+    pub fn title(&self) -> String {
+        crate::document::display_name(&self.metadata)
+            .unwrap_or_else(|| crate::title::title_from_id(self.id.as_str()))
+    }
+
     /// Bind the bytes actually returned to the sidecar we parsed. The loaded
     /// index can predate an external edit, so never use its cached body hash
     /// for the on-demand read.

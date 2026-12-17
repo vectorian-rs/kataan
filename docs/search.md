@@ -72,7 +72,7 @@ For Markdown+TOML document pairs and folder index documents, index:
 
 - canonical ID
 - Markdown body
-- title/heading, where available
+- first Markdown heading, otherwise first alias or humanized final ID segment (refresh the search cache after upgrading; old titles can affect ordering)
 - aliases
 - labels
 - derived path ancestors
@@ -240,7 +240,7 @@ Search should support:
 
 - free-text query
 - optional kind filter: `document`, `folder`
-- optional type filter
+- optional type filter (exact unless `include_subtypes=true`; explicit modes require a declared type)
 - optional status filter
 - optional facet filter
 - optional path-prefix filter
